@@ -1,0 +1,36 @@
+name: ingest
+
+on:
+  schedule:
+    # 22:00 UTC = 19:00 in Brasília, after PTAX and Selic are published. Weekdays only.
+    - cron: "0 22 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      series:
+        description: "SGS codes separated by spaces (empty = all)"
+        required: false
+        default: ""
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  sgs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t bcb-ingest .
+      - name: Ingest SGS into the Unity Catalog Volume
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          VOLUME_PATH: ${{ vars.BCB_LANDING_VOLUME }}
+          SERIES: ${{ inputs.series }}
+        run: |
+          series_args=""
+          if [ -n "$SERIES" ]; then series_args="--series $SERIES"; fi
+          docker run --rm -e DATABRICKS_HOST -e DATABRICKS_TOKEN bcb-ingest \
+            sgs --target volume --root "$VOLUME_PATH" $series_args

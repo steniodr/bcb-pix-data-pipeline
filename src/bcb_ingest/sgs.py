@@ -1,0 +1,87 @@
+"""Client for the BCB SGS time-series API."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+from bcb_ingest.config import MAX_WINDOW_YEARS, SGS_BASE_URL
+
+log = logging.getLogger(__name__)
+
+SGS_DATE_FMT = "%d/%m/%Y"
+
+
+class SgsError(RuntimeError):
+    """The SGS API answered with something that is not a list of observations."""
+
+
+def build_session(total_retries: int = 5) -> requests.Session:
+    """HTTP session with exponential backoff; the SGS API is often slow or flaky."""
+    retry = Retry(
+        total=total_retries,
+        backoff_factor=2,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=("GET",),
+    )
+    session = requests.Session()
+    session.mount("https://", HTTPAdapter(max_retries=retry))
+    session.headers["Accept"] = "application/json"
+    return session
+
+
+def date_windows(
+    start: date, end: date, max_years: int = MAX_WINDOW_YEARS
+) -> Iterator[tuple[date, date]]:
+    """Split [start, end] into consecutive windows of at most `max_years` years."""
+    if start > end:
+        return
+    cursor = start
+    while cursor <= end:
+        try:
+            limit = cursor.replace(year=cursor.year + max_years) - timedelta(days=1)
+        except ValueError:  # 29 Feb + N years
+            limit = cursor.replace(year=cursor.year + max_years, day=28)
+        window_end = min(limit, end)
+        yield cursor, window_end
+        cursor = window_end + timedelta(days=1)
+
+
+def parse_sgs_date(value: str) -> date:
+    return datetime.strptime(value, SGS_DATE_FMT).date()
+
+
+def fetch_window(
+    session: requests.Session, code: int, start: date, end: date, timeout: int = 60
+) -> list[dict]:
+    """Fetch one window as raw observations: [{"data": "dd/mm/yyyy", "valor": "1.23"}]."""
+    params = {
+        "formato": "json",
+        "dataInicial": start.strftime(SGS_DATE_FMT),
+        "dataFinal": end.strftime(SGS_DATE_FMT),
+    }
+    resp = session.get(SGS_BASE_URL.format(code=code), params=params, timeout=timeout)
+    # SGS answers 404 when the window has no observations (e.g. weekends, future dates).
+    if resp.status_code == 404:
+        log.info("series %s: no data between %s and %s", code, start, end)
+        return []
+    resp.raise_for_status()
+    payload = resp.json()
+    if not isinstance(payload, list) or any(
+        not isinstance(r, dict) or {"data", "valor"} - r.keys() for r in payload
+    ):
+        raise SgsError(f"unexpected payload for series {code}: {str(payload)[:200]}")
+    return payload
+
+
+def fetch_series(session: requests.Session, code: int, start: date, end: date) -> list[dict]:
+    """Fetch [start, end], splitting into windows the API accepts."""
+    records: list[dict] = []
+    for w_start, w_end in date_windows(start, end):
+        records.extend(fetch_window(session, code, w_start, w_end))
+    return records
