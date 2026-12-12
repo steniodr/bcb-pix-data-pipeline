@@ -5,7 +5,7 @@ from pathlib import Path
 import responses
 
 from bcb_ingest.config import SGS_SERIES
-from bcb_ingest.pipeline import STATE_PATH, run_sgs, window_for
+from bcb_ingest.pipeline import STATE_PATH, render_summary, run_sgs, window_for
 
 SELIC_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados"
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -52,3 +52,32 @@ def test_run_without_new_data_keeps_watermark_and_writes_no_file(writer, session
 
     assert result.file is None
     assert json.loads(writer.read_text(STATE_PATH)) == {"432": "2026-12-09"}
+
+
+@responses.activate
+def test_render_summary_lists_records_per_series(writer, session):
+    responses.get(SELIC_URL, json=[{"data": "09/12/2026", "valor": "15.00"}])
+    writer.write_text(STATE_PATH, json.dumps({"432": "2026-12-05"}))
+
+    results = run_sgs(writer, session, codes=[432], today=TODAY, now=NOW)
+    summary = render_summary(results)
+
+    assert "| 432 | 2026-11-25 → 2026-12-10 | 1 | 2026-12-09 |" in summary
+    assert "**Total:** 1 registros" in summary
+
+
+def test_cli_appends_summary_file(tmp_path, monkeypatch):
+    from bcb_ingest import cli
+    from bcb_ingest.pipeline import RunResult
+
+    result = RunResult(432, date(2026, 12, 1), TODAY, 3, None, "2026-12-09")
+    monkeypatch.setattr(cli, "run_sgs", lambda *a, **k: [result])
+    monkeypatch.setattr(cli, "build_session", lambda: None)
+    summary = tmp_path / "summary.md"
+    summary.write_text("anterior\n", encoding="utf-8")
+
+    cli.main(["sgs", "--root", str(tmp_path / "landing"), "--summary-file", str(summary)])
+
+    text = summary.read_text(encoding="utf-8")
+    assert text.startswith("anterior\n")
+    assert "| 432 |" in text
