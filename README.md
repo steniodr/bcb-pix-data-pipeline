@@ -1,44 +1,46 @@
 # bcb-pix-data-pipeline
 
-Daily data pipeline for Brazilian Central Bank open data (Selic, IPCA, USD/BRL and PIX statistics), built on Databricks with a medallion architecture.
+[🇺🇸 English](README.en.md) | 🇧🇷 Português
 
-> Status: work in progress. Ingestion of SGS series is done; the Databricks pipeline, PIX ingestion and dashboard are next.
+Pipeline de dados diário para os dados abertos do Banco Central do Brasil (Selic, IPCA, dólar/real e estatísticas do PIX), construído no Databricks com arquitetura medalhão.
 
-## Architecture
+> Status: em desenvolvimento. A ingestão das séries do SGS está pronta; o pipeline no Databricks, a ingestão do PIX e o dashboard são os próximos passos.
+
+## Arquitetura
 
 ```
-BCB APIs (SGS, Olinda PIX)
-   │  Python ingestor in Docker, scheduled by GitHub Actions
+APIs do BCB (SGS, Olinda PIX)
+   │  Ingestor em Python no Docker, agendado pelo GitHub Actions
    ▼
-Unity Catalog Volume (raw JSON Lines + watermark state)
+Volume do Unity Catalog (JSON Lines brutos + estado do watermark)
    │  Lakeflow Job → Spark Declarative Pipeline
    ▼
-bronze  (Auto Loader, raw + lineage columns)
-silver  (typed, deduplicated, data quality expectations)
-gold    (real interest rate, FX, PIX by month and state)
+bronze  (Auto Loader, dados brutos + colunas de linhagem)
+silver  (tipada, deduplicada, expectativas de qualidade de dados)
+gold    (juro real, câmbio, PIX por mês e estado)
    │
    ▼
-AI/BI dashboard
+Dashboard AI/BI
 ```
 
-### Why ingestion runs outside Databricks
-Databricks Free Edition only allows outbound traffic to a closed list of trusted domains, so calling the BCB APIs from a notebook is not guaranteed to work. Running the ingestor in a container on GitHub Actions also keeps ingestion decoupled from compute: the raw files in the Volume can be reprocessed at any time without calling the API again.
+### Por que a ingestão roda fora do Databricks
+O Databricks Free Edition só permite tráfego de saída para uma lista fechada de domínios confiáveis, então chamar as APIs do BCB a partir de um notebook não é garantido. Rodar o ingestor em um contêiner no GitHub Actions também mantém a ingestão desacoplada da computação: os arquivos brutos no Volume podem ser reprocessados a qualquer momento sem chamar a API novamente.
 
-### Design decisions
-- **Incremental with watermark.** Each series stores the last observation date. Every run re-reads a 10-day lookback window because the BCB revises recent values; deduplication happens in silver.
-- **API limits handled in the client.** SGS rejects ranges over 10 years, so backfills are split into windows. Retries with exponential backoff cover the API's frequent 5xx and timeouts. A 404 means "no observations in range".
-- **Raw first.** Values land as strings exactly as the API returns them, plus lineage columns (`_ingested_at`, `_request_start`, `_request_end`, `_source`). Typing happens in silver.
-- **State saved last.** The watermark file is written only after every data file has landed, so a failed run is safely retried.
+### Decisões de projeto
+- **Incremental com watermark.** Cada série guarda a data da última observação. A cada execução, uma janela de 10 dias é relida, pois o BCB revisa valores recentes; a deduplicação acontece na silver.
+- **Limites da API tratados no cliente.** O SGS rejeita intervalos maiores que 10 anos, então cargas históricas são divididas em janelas. Novas tentativas com backoff exponencial cobrem os frequentes erros 5xx e timeouts da API. Um 404 significa "sem observações no intervalo".
+- **Bruto primeiro.** Os valores são gravados como strings, exatamente como a API os retorna, mais colunas de linhagem (`_ingested_at`, `_request_start`, `_request_end`, `_source`). A tipagem acontece na silver.
+- **Estado salvo por último.** O arquivo de watermark só é escrito depois que todos os arquivos de dados foram gravados, então uma execução que falhou pode ser repetida com segurança.
 
-## Series
+## Séries
 
-| SGS code | Name | Frequency |
+| Código SGS | Nome | Frequência |
 |---|---|---|
-| 432 | Selic target rate (% p.a.) | daily |
-| 433 | IPCA (% monthly change) | monthly |
-| 1 | USD/BRL PTAX, sell | daily |
+| 432 | Meta da taxa Selic (% a.a.) | diária |
+| 433 | IPCA (variação % mensal) | mensal |
+| 1 | Dólar PTAX, venda (USD/BRL) | diária |
 
-## Run locally
+## Execução local
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -47,18 +49,18 @@ pytest
 bcb-ingest sgs --target local --root ./landing
 ```
 
-With Docker:
+Com Docker:
 
 ```bash
 docker build -t bcb-ingest .
 docker run --rm -v "$PWD/landing:/data" bcb-ingest
 ```
 
-## Scheduled ingestion
+## Ingestão agendada
 
-`.github/workflows/ingest.yml` runs on weekdays at 22:00 UTC. It needs, in a GitHub environment called `prod`:
-- secrets `DATABRICKS_HOST` and `DATABRICKS_TOKEN`
-- variable `BCB_LANDING_VOLUME`, e.g. `/Volumes/bcb/landing/raw`
+O `.github/workflows/ingest.yml` roda em dias úteis às 22:00 UTC. Ele precisa, em um ambiente do GitHub chamado `prod`:
+- secrets `DATABRICKS_HOST` e `DATABRICKS_TOKEN`
+- variável `BCB_LANDING_VOLUME`, por exemplo `/Volumes/bcb/landing/raw`
 
-## Data source
-Banco Central do Brasil, [Portal de Dados Abertos](https://dadosabertos.bcb.gov.br). Public data.
+## Fonte dos dados
+Banco Central do Brasil, [Portal de Dados Abertos](https://dadosabertos.bcb.gov.br). Dados públicos.

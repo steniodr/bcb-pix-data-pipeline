@@ -1,4 +1,4 @@
-"""Static configuration: which SGS series are ingested and how."""
+"""Configuração estática: quais séries do SGS são ingeridas e como."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -12,7 +12,7 @@ class SgsSeries:
     backfill_start: date
 
 
-# Codes from the BCB SGS catalogue (https://dadosabertos.bcb.gov.br).
+# Códigos do catálogo SGS do BCB (https://dadosabertos.bcb.gov.br).
 SGS_SERIES: dict[int, SgsSeries] = {
     s.code: s
     for s in (
@@ -24,8 +24,8 @@ SGS_SERIES: dict[int, SgsSeries] = {
 
 SGS_BASE_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{code}/dados"
 
-# BCB revises recent values, so every run re-reads this many days before the watermark.
+# O BCB revisa valores recentes, então toda execução relê estes dias antes do watermark.
 LOOKBACK_DAYS = 10
 
-# The SGS API rejects ranges longer than 10 years.
+# A API do SGS rejeita intervalos maiores que 10 anos.
 MAX_WINDOW_YEARS = 10
