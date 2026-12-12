@@ -38,6 +38,10 @@ The cost is more moving parts (container, workflow and a Databricks token stored
 - **API limits handled in the client.** SGS rejects ranges over 10 years, so backfills are split into windows. Retries with exponential backoff cover the API's frequent 5xx and timeouts. A 404 means "no observations in range".
 - **Raw first.** Values land as strings exactly as the API returns them, plus lineage columns (`_ingested_at`, `_request_start`, `_request_end`, `_source`). Typing happens in silver.
 - **State saved last.** The watermark file is written only after every data file has landed, so a failed run is safely retried.
+- **Python (PySpark) pipeline, not SQL.** Transformation logic lives in pure functions (`pipelines/bcb_medallion/utilities/logic.py`) tested with local Spark in CI; the files in `transformations/` only declare tables. SQL would be terser for expectations and AUTO CDC, but would leave the logic (12-month IPCA windows, volatility) untested outside Databricks.
+- **Expectations with an explicit policy.** Unknown series and invalid dates **fail** the pipeline (they signal a config error or an API format change); a non-numeric value is **dropped** and counted in the event log so one bad observation does not stop the other series. There is no range check: monthly IPCA can be negative.
+- **Silver with AUTO CDC (SCD type 1).** Key (`series_code`, `obs_date`), sequenced by `_ingested_at`: the lookback re-read and BCB revisions overwrite the old value.
+- **Gold.** 12-month IPCA = `exp(Σ ln(1+m/100)) − 1`, only with 12 consecutive months. Ex-post real rate = (1 + target Selic on the last day of the month) / (1 + 12m IPCA) − 1 (using month-end hides intra-month changes). USD/BRL volatility = standard deviation of daily log returns, also annualized (×√252).
 
 ## Series
 

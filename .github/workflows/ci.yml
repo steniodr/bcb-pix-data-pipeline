@@ -14,7 +14,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e '.[dev]'
+      # Java 17 para o Spark local dos testes de transformação (pipelines/)
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -e '.[dev,spark]'
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
