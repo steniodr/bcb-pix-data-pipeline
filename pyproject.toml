@@ -15,6 +15,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "responses>=0.25", "ruff>=0.6"]
+# Spark local para testar a lógica de transformação (precisa de Java 17+). O pipeline em si
+# roda no Databricks; esta dependência não vai na imagem do ingestor.
+spark = ["pyspark>=4.0"]
 
 [project.scripts]
 bcb-ingest = "bcb_ingest.cli:main"

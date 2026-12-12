@@ -38,6 +38,10 @@ O custo dessa escolha é ter mais peças (contêiner, workflow e um token do Dat
 - **Limites da API tratados no cliente.** O SGS rejeita intervalos maiores que 10 anos, então cargas históricas são divididas em janelas. Novas tentativas com backoff exponencial cobrem os frequentes erros 5xx e timeouts da API. Um 404 significa "sem observações no intervalo".
 - **Bruto primeiro.** Os valores são gravados como strings, exatamente como a API os retorna, mais colunas de linhagem (`_ingested_at`, `_request_start`, `_request_end`, `_source`). A tipagem acontece na silver.
 - **Estado salvo por último.** O arquivo de watermark só é escrito depois que todos os arquivos de dados foram gravados, então uma execução que falhou pode ser repetida com segurança.
+- **Pipeline em Python (PySpark), não SQL.** A lógica de transformação vive em funções puras (`pipelines/bcb_medallion/utilities/logic.py`), testadas com Spark local no CI; os arquivos de `transformations/` só declaram tabelas. SQL seria mais enxuto para expectations e AUTO CDC, mas deixaria a lógica (janelas do IPCA 12m, volatilidade) sem teste fora do Databricks.
+- **Expectations com política explícita.** Série desconhecida e data inválida **falham** o pipeline (indicam erro de configuração ou mudança de formato da API); valor não numérico é **descartado** e contado no event log, para que uma observação ruim não pare as demais séries. Não há checagem de faixa: o IPCA mensal pode ser negativo.
+- **Silver com AUTO CDC (SCD tipo 1).** Chave (`series_code`, `obs_date`), sequenciado por `_ingested_at`: a releitura da janela de lookback e as revisões do BCB sobrescrevem o valor antigo.
+- **Gold.** IPCA 12m = `exp(Σ ln(1+m/100)) − 1`, só com 12 meses consecutivos. Juro real ex-post = (1 + Selic meta no último dia do mês) / (1 + IPCA 12m) − 1 (usar o fim do mês esconde variações dentro do mês). Volatilidade do USD/BRL = desvio padrão dos retornos logarítmicos diários, também anualizada (×√252).
 
 ## Séries
 

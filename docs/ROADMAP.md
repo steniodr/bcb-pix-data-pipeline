@@ -28,17 +28,21 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       (verificado no Volume; a série 432 foi carregada por uma execução anterior, 10145 linhas)
 - [x] Adicionar um resumo de passo ao workflow (registros por série) usando `$GITHUB_STEP_SUMMARY`
 
-## Fase 3: pipeline medalhão (Spark Declarative Pipelines)
-- [ ] Pasta `pipelines/`, em SQL ou Python (escolher um e justificar no README)
-- [ ] bronze: streaming table com Auto Loader / `read_files` sobre `/Volumes/.../sgs/`, todas as colunas como
+## Fase 3: pipeline medalhão (Spark Declarative Pipelines) (concluída)
+- [x] Pasta `pipelines/`, em SQL ou Python (escolher um e justificar no README)
+- [x] bronze: streaming table com Auto Loader / `read_files` sobre `/Volumes/.../sgs/`, todas as colunas como
       string, mais `_metadata.file_path`
-- [ ] silver: observações tipadas (`obs_date DATE`, `value DECIMAL`), com chave (`series_code`, `obs_date`).
+- [x] silver: observações tipadas (`obs_date DATE`, `value DECIMAL`), com chave (`series_code`, `obs_date`).
       Usar AUTO CDC (SCD tipo 1, sequenciado por `_ingested_at`) para que as revisões do BCB sobrescrevam valores antigos.
       Expectations: data válida, valor numérico, código de série conhecido (descartar ou falhar, justificar cada uma)
-- [ ] gold (materialized views): Selic diária, IPCA acumulado em 12 meses, juro real ex-post
+- [x] gold (materialized views): Selic diária, IPCA acumulado em 12 meses, juro real ex-post
       (Selic vs IPCA 12m), média mensal e volatilidade do USD/BRL
-- [ ] Testes unitários da lógica de transformação que rodem sem Databricks (funções puras ou uma sessão
+- [x] Testes unitários da lógica de transformação que rodem sem Databricks (funções puras ou uma sessão
       Spark local no CI se for barato o bastante; senão, documentar o trade-off)
+      (verificado no workspace: 6 testes de transformação passaram; execução real com 10534/10145/563
+      linhas na silver (séries 1/432/433), sem duplicatas na chave; gold com IPCA 12m e juro real.
+      Não verificado: sobrescrita por revisão do AUTO CDC, métricas das expectations no event log,
+      workflow de CI com Java 17 (ainda não rodou no GitHub))
 
 ## Fase 4: bundle, job e CD
 - [ ] `databricks.yml` com o pipeline e um Lakeflow Job (gatilho: chegada de arquivo no Volume se a
