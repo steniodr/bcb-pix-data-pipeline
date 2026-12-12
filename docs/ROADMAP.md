@@ -20,7 +20,7 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       tornar o nome do catálogo uma variável do bundle), schemas `landing`, `bronze`, `silver`, `gold`,
       volume gerenciado `bcb.landing.raw`. Colocar isso em um arquivo SQL idempotente `infra/setup.sql`
 - [x] Token de acesso pessoal (ou service principal com OAuth M2M, se disponível) salvo como secrets do
-      ambiente `prod` do GitHub; `BCB_LANDING_VOLUME` como variável do ambiente
+      ambiente `bcb-ingest-github` do GitHub; `BCB_LANDING_VOLUME` como variável do ambiente
 
 ## Fase 2: ingestão agendada no Volume
 - [ ] Rodar o workflow `ingest` manualmente (workflow_dispatch). O backfill completo chega ao Volume

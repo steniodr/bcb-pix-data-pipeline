@@ -19,7 +19,7 @@ jobs:
   sgs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: prod
+    environment: bcb-ingest-github
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t bcb-ingest .
