@@ -1,9 +1,11 @@
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 import responses
 
-from bcb_ingest.sgs import SgsError, date_windows, fetch_series, fetch_window
+from bcb_ingest.sgs import SgsError, date_windows, fetch_series, fetch_window, parse_sgs_date
 
 URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados"
 
@@ -53,3 +55,45 @@ def test_fetch_series_calls_one_request_per_window(session):
     responses.get(URL, json=[])
     fetch_series(session, 1, date(2000, 1, 1), date(2026, 12, 10))
     assert len(responses.calls) == 3
+
+
+# --- Real API responses captured from api.bcb.gov.br (see tests/fixtures/) ---
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _fixture(name: str) -> dict | list:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+@responses.activate
+def test_real_daily_response_is_accepted_as_is(session):
+    body = _fixture("sgs_432_selic_5d.json")
+    responses.get("https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados", json=body)
+    out = fetch_window(session, 432, date(2025, 12, 1), date(2025, 12, 5))
+    assert out == body
+    assert len(out) == 5
+    assert {"data", "valor"} == set(out[0])
+    # "valor" is a string with a dot decimal; "data" is dd/mm/yyyy
+    assert isinstance(out[0]["valor"], str)
+    assert parse_sgs_date(out[0]["data"]) == date(2025, 12, 1)
+
+
+@responses.activate
+def test_real_monthly_response_uses_first_day_of_month(session):
+    body = _fixture("sgs_433_ipca_3m.json")
+    responses.get("https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados", json=body)
+    out = fetch_window(session, 433, date(2025, 1, 1), date(2025, 3, 31))
+    assert [parse_sgs_date(r["data"]) for r in out] == [
+        date(2025, 1, 1),
+        date(2025, 2, 1),
+        date(2025, 3, 1),
+    ]
+
+
+@responses.activate
+def test_real_404_body_for_empty_range_returns_no_records(session):
+    body = _fixture("sgs_1_empty_404.json")
+    assert body["erro"]["statusCode"] == 404  # the real shape: {"erro": {...}}, not a list
+    responses.get(URL, status=404, json=body)
+    assert fetch_window(session, 1, date(2025, 12, 6), date(2025, 12, 7)) == []

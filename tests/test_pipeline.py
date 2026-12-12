@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import responses
 
@@ -38,7 +39,7 @@ def test_run_writes_jsonl_with_lineage_and_advances_watermark(writer, session):
     assert lines[0]["valor"] == "15.00"  # raw value kept as string for bronze
     assert lines[0]["series_code"] == 432
     assert lines[0]["_ingested_at"] == NOW.isoformat()
-    assert "series_code=432/ingest_date=2026-12-10/" in result.file
+    assert "series_code=432/ingest_date=2026-12-10/" in Path(result.file).as_posix()
     assert json.loads(writer.read_text(STATE_PATH)) == {"432": "2026-12-09"}
 
 
