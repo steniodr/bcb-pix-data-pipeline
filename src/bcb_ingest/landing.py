@@ -1,4 +1,4 @@
-"""Landing zone writers: local folder (dev/tests) or Unity Catalog Volume (prod)."""
+"""Escritores da landing zone: pasta local (dev/testes) ou Volume do Unity Catalog (prod)."""
 
 from __future__ import annotations
 
@@ -28,14 +28,15 @@ class LocalWriter:
 
 
 class VolumeWriter:
-    """Writes to /Volumes/<catalog>/<schema>/<volume>/ through the Databricks Files API.
+    """Grava em /Volumes/<catalog>/<schema>/<volume>/ pela Files API do Databricks.
 
-    Auth comes from the standard env vars (DATABRICKS_HOST, DATABRICKS_TOKEN or OAuth M2M).
+    A autenticação vem das variáveis de ambiente padrão (DATABRICKS_HOST, DATABRICKS_TOKEN
+    ou OAuth M2M).
     """
 
     def __init__(self, volume_path: str, client=None):
         if not volume_path.startswith("/Volumes/"):
-            raise ValueError("volume_path must look like /Volumes/<catalog>/<schema>/<volume>")
+            raise ValueError("volume_path deve ter o formato /Volumes/<catalog>/<schema>/<volume>")
         self.root = volume_path.rstrip("/")
         if client is None:
             from databricks.sdk import WorkspaceClient

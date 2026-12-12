@@ -2,12 +2,12 @@ name: ingest
 
 on:
   schedule:
-    # 22:00 UTC = 19:00 in Brasília, after PTAX and Selic are published. Weekdays only.
+    # 22:00 UTC = 19:00 em Brasília, depois da publicação da PTAX e da Selic. Só em dias úteis.
     - cron: "0 22 * * 1-5"
   workflow_dispatch:
     inputs:
       series:
-        description: "SGS codes separated by spaces (empty = all)"
+        description: "Códigos SGS separados por espaço (vazio = todos)"
         required: false
         default: ""
 
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t bcb-ingest .
-      - name: Ingest SGS into the Unity Catalog Volume
+      - name: Ingerir SGS no Volume do Unity Catalog
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}

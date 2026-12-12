@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bcb-ingest"
 version = "0.1.0"
-description = "Incremental ingestion of Brazilian Central Bank open data (SGS, PIX) into a Databricks Unity Catalog Volume"
+description = "Ingestão incremental de dados abertos do Banco Central do Brasil (SGS, PIX) em um Volume do Unity Catalog no Databricks"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

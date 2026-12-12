@@ -1,4 +1,4 @@
-"""Incremental SGS ingestion: watermark, fetch, JSON Lines landing, new watermark."""
+"""Ingestão incremental do SGS: watermark, busca, landing em JSON Lines, novo watermark."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def window_for(series: SgsSeries, watermarks: dict[str, str], today: date) -> tu
 def to_jsonl(
     series: SgsSeries, records: list[dict], start: date, end: date, ingested_at: datetime
 ) -> str:
-    """One line per observation, raw values kept as strings, plus lineage metadata for bronze."""
+    """Uma linha por observação, valores brutos como string, mais metadados de linhagem."""
     meta = {
         "series_code": series.code,
         "series_name": series.name,
@@ -80,9 +80,10 @@ def run_sgs(
             file = writer.write_text(rel, to_jsonl(series, records, start, end, now))
             max_obs = max(parse_sgs_date(r["data"]) for r in records)
             watermarks[str(code)] = max_obs.isoformat()
-        log.info("series %s: %d records [%s, %s] -> %s", code, len(records), start, end, file)
+        log.info("série %s: %d registros [%s, %s] -> %s", code, len(records), start, end, file)
         results.append(RunResult(code, start, end, len(records), file))
 
-    # Watermarks are saved only after every file landed, so a failed run is simply retried.
+    # Os watermarks só são salvos depois que todos os arquivos foram gravados,
+    # então uma execução com falha é simplesmente repetida.
     writer.write_text(STATE_PATH, json.dumps(watermarks, indent=2, sort_keys=True))
     return results

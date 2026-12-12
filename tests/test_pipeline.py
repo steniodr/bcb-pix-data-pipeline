@@ -36,7 +36,7 @@ def test_run_writes_jsonl_with_lineage_and_advances_watermark(writer, session):
     assert result.records == 2
     with open(result.file, encoding="utf-8") as fh:
         lines = [json.loads(line) for line in fh]
-    assert lines[0]["valor"] == "15.00"  # raw value kept as string for bronze
+    assert lines[0]["valor"] == "15.00"  # valor bruto mantido como string para a bronze
     assert lines[0]["series_code"] == 432
     assert lines[0]["_ingested_at"] == NOW.isoformat()
     assert "series_code=432/ingest_date=2026-12-10/" in Path(result.file).as_posix()
