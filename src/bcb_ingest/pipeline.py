@@ -25,6 +25,7 @@ class RunResult:
     window_end: date
     records: int
     file: str | None
+    watermark: str | None = None  # watermark da série depois da execução
 
 
 def load_watermarks(writer: LandingWriter) -> dict[str, str]:
@@ -81,9 +82,26 @@ def run_sgs(
             max_obs = max(parse_sgs_date(r["data"]) for r in records)
             watermarks[str(code)] = max_obs.isoformat()
         log.info("série %s: %d registros [%s, %s] -> %s", code, len(records), start, end, file)
-        results.append(RunResult(code, start, end, len(records), file))
+        results.append(RunResult(code, start, end, len(records), file, watermarks.get(str(code))))
 
     # Os watermarks só são salvos depois que todos os arquivos foram gravados,
     # então uma execução com falha é simplesmente repetida.
     writer.write_text(STATE_PATH, json.dumps(watermarks, indent=2, sort_keys=True))
     return results
+
+
+def render_summary(results: list[RunResult]) -> str:
+    """Tabela markdown (registros por série) para o `$GITHUB_STEP_SUMMARY`."""
+    lines = [
+        "## Ingestão SGS",
+        "",
+        "| Série | Janela buscada | Registros | Watermark |",
+        "|---|---|---:|---|",
+    ]
+    for r in results:
+        lines.append(
+            f"| {r.series_code} | {r.window_start} → {r.window_end} | {r.records} "
+            f"| {r.watermark or '—'} |"
+        )
+    lines += ["", f"**Total:** {sum(r.records for r in results)} registros", ""]
+    return "\n".join(lines)

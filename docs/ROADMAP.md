@@ -20,12 +20,13 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       tornar o nome do catálogo uma variável do bundle), schemas `landing`, `bronze`, `silver`, `gold`,
       volume gerenciado `bcb.landing.raw`. Colocar isso em um arquivo SQL idempotente `infra/setup.sql`
 - [x] Token de acesso pessoal (ou service principal com OAuth M2M, se disponível) salvo como secrets do
-      ambiente `prod` do GitHub; `BCB_LANDING_VOLUME` como variável do ambiente
+      ambiente `bcb-ingest-github` do GitHub; `BCB_LANDING_VOLUME` como variável do ambiente
 
-## Fase 2: ingestão agendada no Volume
-- [ ] Rodar o workflow `ingest` manualmente (workflow_dispatch). O backfill completo chega ao Volume
-- [ ] Rodar de novo: só a janela de lookback é buscada, o watermark avança, sem histórico duplicado
-- [ ] Adicionar um resumo de passo ao workflow (registros por série) usando `$GITHUB_STEP_SUMMARY`
+## Fase 2: ingestão agendada no Volume (concluída)
+- [x] Rodar o workflow `ingest` manualmente (workflow_dispatch). O backfill completo chega ao Volume
+- [x] Rodar de novo: só a janela de lookback é buscada, o watermark avança, sem histórico duplicado
+      (verificado no Volume; a série 432 foi carregada por uma execução anterior, 10145 linhas)
+- [x] Adicionar um resumo de passo ao workflow (registros por série) usando `$GITHUB_STEP_SUMMARY`
 
 ## Fase 3: pipeline medalhão (Spark Declarative Pipelines)
 - [ ] Pasta `pipelines/`, em SQL ou Python (escolher um e justificar no README)
