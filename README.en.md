@@ -24,7 +24,14 @@ AI/BI dashboard
 ```
 
 ### Why ingestion runs outside Databricks
-Databricks Free Edition only allows outbound traffic to a closed list of trusted domains, so calling the BCB APIs from a notebook is not guaranteed to work. Running the ingestor in a container on GitHub Actions also keeps ingestion decoupled from compute: the raw files in the Volume can be reprocessed at any time without calling the API again.
+Free Edition restricts outbound traffic to a list of trusted domains, so this had to be tested. In December 2026 a Free Edition serverless notebook reached both the SGS API (`api.bcb.gov.br`) and the PIX Olinda service (`olinda.bcb.gov.br`) with HTTP 200. **Network access is therefore not the reason.** The test lives in `infra/` and can be repeated.
+
+Ingestion stays outside Databricks by design:
+- **Raw layer decoupled from compute.** Raw files in the Volume can be reprocessed at any time without calling the API again, and ingestion does not use Free Edition serverless quota.
+- **Testable, portable ingestion.** A tested Python package, shipped as a Docker image, behaves the same locally, in CI and on the scheduler.
+- **End-to-end CI/CD.** Scheduling and delivery go through GitHub Actions instead of being tied to the workspace.
+
+The cost is more moving parts (container, workflow and a Databricks token stored in GitHub) than a job inside the workspace.
 
 ### Design decisions
 - **Incremental with watermark.** Each series stores the last observation date. Every run re-reads a 10-day lookback window because the BCB revises recent values; deduplication happens in silver.

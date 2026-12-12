@@ -24,7 +24,14 @@ Dashboard AI/BI
 ```
 
 ### Por que a ingestão roda fora do Databricks
-O Databricks Free Edition só permite tráfego de saída para uma lista fechada de domínios confiáveis, então chamar as APIs do BCB a partir de um notebook não é garantido. Rodar o ingestor em um contêiner no GitHub Actions também mantém a ingestão desacoplada da computação: os arquivos brutos no Volume podem ser reprocessados a qualquer momento sem chamar a API novamente.
+A Free Edition restringe o tráfego de saída a uma lista de domínios confiáveis, então foi preciso testar. Em dezembro de 2026, um notebook serverless da Free Edition acessou sem problemas a API do SGS (`api.bcb.gov.br`) e o serviço Olinda do PIX (`olinda.bcb.gov.br`), ambos com HTTP 200. **A rede, portanto, não é o motivo.** O teste está em `infra/` e pode ser repetido.
+
+A ingestão fica fora do Databricks por escolha de projeto:
+- **Camada bruta desacoplada da computação.** Os arquivos brutos no Volume podem ser reprocessados a qualquer momento sem chamar a API novamente, e a ingestão não consome a cota serverless da Free Edition.
+- **Ingestão testável e portátil.** É um pacote Python com testes, empacotado em Docker, que roda igual na máquina local, no CI e no agendador.
+- **CI/CD de ponta a ponta.** O agendamento e a entrega passam pelo GitHub Actions, em vez de ficarem presos ao workspace.
+
+O custo dessa escolha é ter mais peças (contêiner, workflow e um token do Databricks guardado no GitHub) do que um job dentro do workspace.
 
 ### Decisões de projeto
 - **Incremental com watermark.** Cada série guarda a data da última observação. A cada execução, uma janela de 10 dias é relida, pois o BCB revisa valores recentes; a deduplicação acontece na silver.
