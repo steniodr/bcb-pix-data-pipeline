@@ -1,0 +1,35 @@
+# Databricks Asset Bundle: pipeline medalhão + job diário.
+# O host do workspace NÃO fica aqui (regra do projeto): vem do perfil local do CLI
+# (`--profile`) ou das variáveis DATABRICKS_HOST/DATABRICKS_TOKEN no CI.
+bundle:
+  name: bcb-pix-data-pipeline
+
+variables:
+  catalog:
+    description: Catálogo do Unity Catalog onde o pipeline lê e grava.
+  landing_path:
+    description: Caminho do Volume com os arquivos brutos (JSON Lines) do ingestor.
+  alert_email:
+    description: E-mail que recebe a notificação de falha do job. Sem default, para não ir ao Git.
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    # mode: development prefixa os recursos com [dev <usuário>] e pausa gatilhos/agendamentos.
+    mode: development
+    default: true
+    variables:
+      catalog: bcb_dev
+      landing_path: /Volumes/bcb_dev/landing/raw
+
+  prod:
+    mode: production
+    variables:
+      catalog: bcb
+      landing_path: /Volumes/bcb/landing/raw
+    workspace:
+      # Caminho fixo e compartilhado (em vez de ~/.bundle/...): o deploy do CI e o manual
+      # enxergam o mesmo estado. O usuário vem do perfil/token usado no deploy.
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
