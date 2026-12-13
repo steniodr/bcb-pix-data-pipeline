@@ -47,8 +47,8 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
 ## Fase 4: bundle, job e CD
 - [ ] `databricks.yml` com o pipeline e um Lakeflow Job (gatilho: chegada de arquivo no Volume se a
       Free Edition suportar; senão, agendamento diário depois do workflow de ingestão), targets `dev` e `prod`
-      (escrito e validado com `bundle validate` em dev e prod; ainda não implantado: falta confirmar
-      se a Free Edition aceita o gatilho de chegada de arquivo)
+      (implantado em dev: a Free Edition aceita criar o job com gatilho de chegada de arquivo; que o
+      gatilho DISPARE o job não foi verificado: 2 arquivos chegaram ao Volume de dev e não houve run)
 - [ ] `databricks bundle validate` no CI em todo PR; workflow de `deploy` para `prod` no merge em `main`
 - [ ] Notificação de falha do job por e-mail
 
