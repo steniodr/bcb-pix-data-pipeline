@@ -41,8 +41,10 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       Spark local no CI se for barato o bastante; senão, documentar o trade-off)
       (verificado no workspace: 6 testes de transformação passaram; execução real com 10534/10145/563
       linhas na silver (séries 1/432/433), sem duplicatas na chave; gold com IPCA 12m e juro real.
-      Não verificado: sobrescrita por revisão do AUTO CDC, métricas das expectations no event log,
-      workflow de CI com Java 17 (ainda não rodou no GitHub))
+      Segunda rodada (ingest + pipeline de novo): a releitura da janela de lookback não gerou
+      duplicatas na silver. A sobrescrita por revisão foi provada na Fase 4 (em dev).
+      Não verificado: métricas das expectations no event log, workflow de CI com Java 17
+      (ainda não rodou no GitHub))
 
 ## Fase 4: bundle, job e CD
 - [ ] `databricks.yml` com o pipeline e um Lakeflow Job (gatilho: chegada de arquivo no Volume se a
@@ -51,6 +53,11 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       gatilho DISPARE o job não foi verificado: 2 arquivos chegaram ao Volume de dev e não houve run)
 - [ ] `databricks bundle validate` no CI em todo PR; workflow de `deploy` para `prod` no merge em `main`
 - [ ] Notificação de falha do job por e-mail
+- [x] (pendente da Fase 3) Provar a sobrescrita por revisão do AUTO CDC no ambiente `dev`: copiar um
+      `.jsonl` real da série 432 para um Volume de teste, alterar o valor de uma data com `_ingested_at`
+      mais recente e conferir que a silver mantém uma única linha, com o valor novo
+      (verificado em `bcb_dev`: 2026-12-10 passou de 13.75 para 14.25; silver continuou com 11 linhas,
+      bronze com 12)
 
 ## Fase 5: estatísticas do PIX (API OData Olinda)
 - [ ] Descobrir o serviço `Pix_DadosAbertos` pelo `$metadata` (não adivinhar nomes de entidades)
