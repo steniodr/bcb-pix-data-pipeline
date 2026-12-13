@@ -4,6 +4,8 @@ resources:
       name: bcb_medallion
       serverless: true
       catalog: ${var.catalog}
+      # Schema padrão exigido pela API; as tabelas usam nomes qualificados e ignoram este valor.
+      schema: bronze
       # Os nomes das tabelas são totalmente qualificados no código (<catálogo>.<schema>.<tabela>),
       # então o catálogo abaixo só serve de padrão. Os dois parâmetros chegam via spark.conf.
       root_path: ../pipelines/bcb_medallion
