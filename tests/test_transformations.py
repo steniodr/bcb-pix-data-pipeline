@@ -114,3 +114,153 @@ def test_usdbrl_monthly_volatility_uses_previous_month_close(spark):
     assert feb.volatility_daily == pytest.approx(0.0953102 / (2**0.5), rel=1e-4)
     assert feb.volatility_annualized == pytest.approx(feb.volatility_daily * 252**0.5)
     assert out[date(2025, 1, 1)].volatility_daily is None  # um único retorno nulo
+
+
+# --- PIX ---------------------------------------------------------------------------------------
+
+PIX_COLS = [
+    *(["AnoMes", "Municipio_Ibge", "Municipio", "Estado_Ibge", "Estado", "Sigla_Regiao", "Regiao"]),
+    *logic.PIX_VALUE_COLS,
+    *logic.PIX_COUNT_COLS,
+    *logic.PIX_PEOPLE_COLS,
+    "_ingested_at",
+    "_source_file",
+]
+
+
+def pix_bronze_row(**over):
+    base = dict(
+        AnoMes="202611",
+        Municipio_Ibge="1501956",
+        Municipio="CACHOEIRA DO PIRIÁ",
+        Estado_Ibge="15",
+        Estado="PARÁ",
+        Sigla_Regiao="NO",
+        Regiao="NORTE",
+        VL_PagadorPF="87064841.82",
+        VL_PagadorPJ="34525129.67",
+        VL_RecebedorPF="85030684.94",
+        VL_RecebedorPJ="1.00",
+        QT_PagadorPF="453821",
+        QT_PagadorPJ="14793",
+        QT_RecebedorPF="1",
+        QT_RecebedorPJ="1",
+        QT_PES_PagadorPF="10",
+        QT_PES_PagadorPJ="1",
+        QT_PES_RecebedorPF="10",
+        QT_PES_RecebedorPJ="1",
+        _ingested_at="2026-12-13T22:00:00+00:00",
+        _source_file="f1",
+    )
+    return tuple({**base, **over}[c] for c in PIX_COLS)
+
+
+def test_type_pix_municipio_valid_row(spark):
+    df = spark.createDataFrame([pix_bronze_row()], ",".join(f"{c} string" for c in PIX_COLS))
+    row = logic.type_pix_municipio(df).collect()[0]
+    assert row.month == date(2026, 11, 1)
+    assert row.municipality_code == 1501956
+    assert row.state == "PARÁ"
+    assert row.vl_payer_pf == Decimal("87064841.82")
+    assert row.qt_payer_pj == 14793
+    assert row.qt_pes_receiver_pj == 1
+
+
+def test_type_pix_municipio_invalid_values_become_null(spark):
+    rows = [
+        pix_bronze_row(AnoMes="2026-11"),
+        pix_bronze_row(AnoMes="202613"),
+        pix_bronze_row(Municipio_Ibge="x"),
+        pix_bronze_row(VL_PagadorPF="abc", QT_PagadorPJ=""),
+    ]
+    df = spark.createDataFrame(rows, ",".join(f"{c} string" for c in PIX_COLS))
+    out = logic.type_pix_municipio(df).collect()
+    assert out[0].month is None
+    assert out[1].month is None
+    assert out[2].municipality_code is None
+    assert out[3].vl_payer_pf is None and out[3].qt_payer_pj is None
+
+
+def pix_silver_df(spark, rows):
+    """rows: (month, state_code, municipality_code, vl_pf, vl_pj, qt_pf, qt_pj)."""
+    return spark.createDataFrame(
+        [
+            (m, sc, f"UF{sc}", "SE", "SUDESTE", mc, Decimal(str(a)), Decimal(str(b)), c, d)
+            for m, sc, mc, a, b, c, d in rows
+        ],
+        "month date, state_code int, state string, region_code string, region string, "
+        "municipality_code int, vl_payer_pf decimal(20,2), vl_payer_pj decimal(20,2), "
+        "qt_payer_pf bigint, qt_payer_pj bigint",
+    )
+
+
+def test_pix_state_monthly_sums_payer_side_and_growth(spark):
+    silver = pix_silver_df(
+        spark,
+        [
+            (date(2026, 1, 1), 35, 1, 100, 50, 10, 5),
+            (date(2026, 1, 1), 35, 2, 100, 50, 10, 5),
+            (date(2026, 2, 1), 35, 1, 150, 75, 12, 6),
+            (date(2026, 2, 1), 35, 2, 150, 75, 12, 6),
+        ],
+    )
+    jan, feb = logic.pix_state_monthly(silver).orderBy("month").collect()
+    assert jan.total_value == Decimal("300.00")
+    assert jan.total_transactions == 30
+    assert jan.n_municipalities == 2
+    assert jan.value_mom_pct is None  # primeiro mês: sem anterior
+    assert feb.total_value == Decimal("450.00")
+    assert feb.value_mom_pct == Decimal("50.0000")
+    assert feb.transactions_mom_pct == Decimal("20.0000")
+
+
+def test_pix_state_monthly_gap_in_months_gives_null_growth(spark):
+    silver = pix_silver_df(
+        spark,
+        [
+            (date(2026, 1, 1), 35, 1, 100, 0, 1, 0),
+            (date(2026, 3, 1), 35, 1, 400, 0, 1, 0),  # fevereiro ausente
+        ],
+    )
+    _, mar = logic.pix_state_monthly(silver).orderBy("month").collect()
+    assert mar.value_mom_pct is None
+
+
+def test_pix_state_monthly_keeps_states_separate(spark):
+    silver = pix_silver_df(
+        spark,
+        [
+            (date(2026, 1, 1), 35, 1, 100, 0, 1, 0),
+            (date(2026, 2, 1), 35, 1, 200, 0, 1, 0),
+            (date(2026, 1, 1), 33, 9, 10, 0, 1, 0),
+            (date(2026, 2, 1), 33, 9, 15, 0, 1, 0),
+        ],
+    )
+    out = {
+        (r.state_code, r.month): r.value_mom_pct for r in logic.pix_state_monthly(silver).collect()
+    }
+    assert out[(35, date(2026, 2, 1))] == Decimal("100.0000")
+    assert out[(33, date(2026, 2, 1))] == Decimal("50.0000")
+
+
+def test_type_pix_municipio_unassigned_bucket_is_kept_with_code_zero(spark):
+    nd = pix_bronze_row(
+        Municipio_Ibge=None, Municipio="N/D", Estado_Ibge=None, Estado="NAO INFORMADO"
+    )
+    bad = pix_bronze_row(Municipio_Ibge=None, Municipio="OUTRA CIDADE")
+    df = spark.createDataFrame([nd, bad], ",".join(f"{c} string" for c in PIX_COLS))
+    unassigned, broken = logic.type_pix_municipio(df).collect()
+    assert (unassigned.municipality_code, unassigned.state_code) == (0, 0)
+    assert broken.municipality_code is None  # continua falhando a expectation
+
+
+def test_pix_state_monthly_flags_current_month_as_partial(spark):
+    silver = pix_silver_df(
+        spark,
+        [
+            (date(2026, 11, 1), 35, 1, 100, 0, 1, 0),
+            (date(2026, 12, 1), 35, 1, 40, 0, 1, 0),
+        ],
+    )
+    nov, dec = logic.pix_state_monthly(silver, today=date(2026, 12, 13)).orderBy("month").collect()
+    assert (nov.is_partial_month, dec.is_partial_month) == (False, True)
