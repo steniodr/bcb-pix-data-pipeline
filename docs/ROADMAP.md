@@ -46,14 +46,19 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       Não verificado: métricas das expectations no event log, workflow de CI com Java 17
       (ainda não rodou no GitHub))
 
-## Fase 4: bundle, job e CD (quase concluída)
+## Fase 4: bundle, job e CD (concluída)
 - [x] `databricks.yml` com o pipeline e um Lakeflow Job (gatilho: chegada de arquivo no Volume se a
       Free Edition suportar; senão, agendamento diário depois do workflow de ingestão), targets `dev` e `prod`
       (implantado em dev e prod. O gatilho de chegada de arquivo disparou o job em dev
-      (run FILE_ARRIVAL, SUCCESS) e em prod (run FILE_ARRIVAL depois do `ingest`; resultado final
-      ainda não conferido))
+      (run FILE_ARRIVAL, SUCCESS) e em prod; `run-now` em prod: SUCCESS.
+      Achado: as tabelas de prod pertenciam ao pipeline manual da Fase 3 (apagado), e uma tabela só
+      pode ter um pipeline; o `ALTER ... SET TBLPROPERTIES('pipelines.pipelineId')` rodou sem erro
+      mas não teve efeito com o pipeline de origem apagado. Resolvido apagando as 6 tabelas do SGS
+      (bronze/silver/gold) e deixando o pipeline do bundle recriá-las a partir do Volume)
 - [x] `databricks bundle validate` no CI em todo PR; workflow de `deploy` para `prod` no merge em `main`
-- [ ] Notificação de falha do job por e-mail (configurada no job de dev e prod; o envio real não foi testado)
+- [x] Notificação de falha do job por e-mail
+      (testado com uma execução avulsa que falha de propósito, com o mesmo `on_failure`; o dono
+      confirmou o recebimento do e-mail)
 - [x] (pendente da Fase 3) Provar a sobrescrita por revisão do AUTO CDC no ambiente `dev`: copiar um
       `.jsonl` real da série 432 para um Volume de teste, alterar o valor de uma data com `_ingested_at`
       mais recente e conferir que a silver mantém uma única linha, com o valor novo
@@ -80,7 +85,11 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       Achado nos dados reais: todo mês vem uma linha `N/D` sem código IBGE e com bilhões em valor;
       virou o balde código 0 em vez de ser descartada ou derrubar o pipeline)
 - [ ] Per capita: não feito (exige uma tabela pública de população; opcional segundo o plano)
-- [ ] Rodar o ingest PIX em prod (workflow `ingest`) e conferir o pipeline em prod
+- [x] Rodar o ingest PIX em prod e conferir o pipeline em prod
+      (74 meses, 202011 a 202612: 412163 registros no Volume; pipeline em prod: bronze = silver =
+      412163, sem duplicatas, gold 2072 linhas, 3 expectations com 0 falhas; job em prod: SUCCESS.
+      A ingestão foi feita pela CLI local, não pelo workflow `ingest`; o passo `pix` do workflow
+      ainda não rodou no GitHub)
 
 ## Fase 6: dashboard e publicação
 - [ ] Dashboard AI/BI (Selic vs IPCA, juro real, câmbio, crescimento do PIX por estado), versionado no bundle
