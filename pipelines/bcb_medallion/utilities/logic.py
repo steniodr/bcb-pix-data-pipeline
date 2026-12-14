@@ -6,6 +6,8 @@ sessão Spark local, sem Databricks.
 
 from __future__ import annotations
 
+from datetime import date
+
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import StringType, StructField, StructType
@@ -127,4 +129,127 @@ def usdbrl_monthly(silver: DataFrame) -> DataFrame:
         )
         .withColumn("volatility_annualized", F.col("volatility_daily") * (TRADING_DAYS**0.5))
         .orderBy("month")
+    )
+
+
+# --- PIX: transações por município e mês (API Olinda) ------------------------------------------
+
+PIX_VALUE_COLS = ("VL_PagadorPF", "VL_PagadorPJ", "VL_RecebedorPF", "VL_RecebedorPJ")
+PIX_COUNT_COLS = ("QT_PagadorPF", "QT_PagadorPJ", "QT_RecebedorPF", "QT_RecebedorPJ")
+PIX_PEOPLE_COLS = (
+    "QT_PES_PagadorPF",
+    "QT_PES_PagadorPJ",
+    "QT_PES_RecebedorPF",
+    "QT_PES_RecebedorPJ",
+)
+
+# Bronze: tudo string, como o ingestor grava (inclusive os números, que a Olinda manda como JSON).
+PIX_BRONZE_SCHEMA = StructType(
+    [
+        StructField(name, StringType())
+        for name in (
+            "AnoMes",
+            "Municipio_Ibge",
+            "Municipio",
+            "Estado_Ibge",
+            "Estado",
+            "Sigla_Regiao",
+            "Regiao",
+            *PIX_VALUE_COLS,
+            *PIX_COUNT_COLS,
+            *PIX_PEOPLE_COLS,
+            "_request_month",
+            "_ingested_at",
+            "_source",
+        )
+    ]
+)
+
+
+UNASSIGNED_CODE = 0  # código do balde "não informado" (a API manda código nulo e Municipio='N/D')
+
+
+def type_pix_municipio(df: DataFrame) -> DataFrame:
+    """Bronze (strings) -> município/mês tipado. Inválido vira NULL (try_*), como nas séries SGS.
+
+    A Olinda inclui todo mês uma linha `N/D` / `NAO INFORMADO` sem código IBGE, com valores
+    relevantes (bilhões). Descartá-la subestimaria o total; ela vira o balde explícito
+    `UNASSIGNED_CODE` (município e estado = 0). Só `N/D` recebe isso: um código ilegível em
+    outro município continua NULL e derruba a expectation `valid_municipality`.
+    """
+    unassigned = F.col("Municipio") == "N/D"
+    values = [F.expr(f"try_cast({c} AS DECIMAL(20,2))").alias(_snake(c)) for c in PIX_VALUE_COLS]
+    counts = [F.expr(f"try_cast({c} AS BIGINT)").alias(_snake(c)) for c in PIX_COUNT_COLS]
+    people = [F.expr(f"try_cast({c} AS BIGINT)").alias(_snake(c)) for c in PIX_PEOPLE_COLS]
+    return df.select(
+        F.expr("CAST(try_to_timestamp(AnoMes, 'yyyyMM') AS DATE)").alias("month"),
+        F.coalesce(
+            F.expr("try_cast(Municipio_Ibge AS INT)"),
+            F.when(unassigned, F.lit(UNASSIGNED_CODE)),
+        ).alias("municipality_code"),
+        F.col("Municipio").alias("municipality"),
+        F.coalesce(
+            F.expr("try_cast(Estado_Ibge AS INT)"),
+            F.when(unassigned, F.lit(UNASSIGNED_CODE)),
+        ).alias("state_code"),
+        F.col("Estado").alias("state"),
+        F.col("Sigla_Regiao").alias("region_code"),
+        F.col("Regiao").alias("region"),
+        *values,
+        *counts,
+        *people,
+        F.expr("try_cast(_ingested_at AS TIMESTAMP)").alias("_ingested_at"),
+        "_source_file",
+    )
+
+
+def _snake(name: str) -> str:
+    """VL_PagadorPF -> vl_payer_pf; QT_PES_RecebedorPJ -> qt_pes_receiver_pj."""
+    return (
+        name.replace("Pagador", "payer")
+        .replace("Recebedor", "receiver")
+        .lower()
+        .replace("payerpf", "payer_pf")
+        .replace("payerpj", "payer_pj")
+        .replace("receiverpf", "receiver_pf")
+        .replace("receiverpj", "receiver_pj")
+    )
+
+
+def pix_state_monthly(silver: DataFrame, today: date | None = None) -> DataFrame:
+    """Valor e quantidade de transações por estado e mês, com crescimento sobre o mês anterior.
+
+    Totais usam o lado do PAGADOR: cada transação tem um pagador e um recebedor, então somar os
+    dois lados contaria tudo em dobro. O mês anterior só entra se for exatamente o mês anterior
+    no calendário (lacuna nos dados -> crescimento NULL, não um falso salto).
+
+    A Olinda publica o mês corrente parcial: `is_partial_month` marca o mês de `today` (ou de
+    hoje) em diante, para o dashboard não mostrar a queda aparente como crescimento real.
+    """
+    current_month = (
+        F.lit(today.replace(day=1))
+        if today
+        else F.date_trunc("month", F.current_date()).cast("date")
+    )
+    agg = silver.groupBy("month", "state_code", "state", "region_code", "region").agg(
+        F.sum("vl_payer_pf").alias("value_payer_pf"),
+        F.sum("vl_payer_pj").alias("value_payer_pj"),
+        F.sum(F.col("vl_payer_pf") + F.col("vl_payer_pj")).alias("total_value"),
+        F.sum(F.col("qt_payer_pf") + F.col("qt_payer_pj")).alias("total_transactions"),
+        F.countDistinct("municipality_code").alias("n_municipalities"),
+    )
+    w = Window.partitionBy("state_code").orderBy("month")
+    prev_month = F.lag("month").over(w)
+    prev_value = F.lag("total_value").over(w)
+    prev_count = F.lag("total_transactions").over(w)
+    consecutive = F.months_between("month", prev_month) == 1
+    return agg.select(
+        "*",
+        F.when(consecutive, (F.col("total_value") / prev_value - 1) * 100)
+        .cast("decimal(18,4)")
+        .alias("value_mom_pct"),
+        F.when(consecutive, (F.col("total_transactions") / prev_count - 1) * 100)
+        .cast("decimal(18,4)")
+        .alias("transactions_mom_pct"),
+        (F.col("month") >= current_month).alias("is_partial_month"),
     )

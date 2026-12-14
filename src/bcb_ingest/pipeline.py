@@ -9,8 +9,16 @@ from datetime import UTC, date, datetime, timedelta
 
 import requests
 
-from bcb_ingest.config import LOOKBACK_DAYS, SGS_SERIES, SgsSeries
+from bcb_ingest.config import (
+    LOOKBACK_DAYS,
+    PIX_BACKFILL_START,
+    PIX_ENTITY,
+    PIX_LOOKBACK_MONTHS,
+    SGS_SERIES,
+    SgsSeries,
+)
 from bcb_ingest.landing import LandingWriter
+from bcb_ingest.olinda import fetch_month, month_range, shift_month
 from bcb_ingest.sgs import fetch_series, parse_sgs_date
 
 log = logging.getLogger(__name__)
@@ -103,5 +111,76 @@ def render_summary(results: list[RunResult]) -> str:
             f"| {r.series_code} | {r.window_start} → {r.window_end} | {r.records} "
             f"| {r.watermark or '—'} |"
         )
+    lines += ["", f"**Total:** {sum(r.records for r in results)} registros", ""]
+    return "\n".join(lines)
+
+
+# --- PIX (Olinda) ---------------------------------------------------------------------------
+
+PIX_STATE_PATH = "_state/pix_watermarks.json"
+
+
+@dataclass
+class PixRunResult:
+    month: int
+    records: int
+    file: str | None
+
+
+def pix_months(watermarks: dict[str, str], today: date) -> list[int]:
+    """Meses a buscar: do watermark menos o lookback (ou do início do PIX) até o mês corrente."""
+    current = today.year * 100 + today.month
+    last = watermarks.get(PIX_ENTITY)
+    start = PIX_BACKFILL_START
+    if last is not None:
+        start = max(shift_month(int(last), -PIX_LOOKBACK_MONTHS), PIX_BACKFILL_START)
+    return list(month_range(start, current))
+
+
+def pix_to_jsonl(rows: list[dict], month: int, ingested_at: datetime) -> str:
+    """Uma linha por município/mês, valores brutos (strings) mais metadados de linhagem."""
+    meta = {
+        "_request_month": str(month),
+        "_ingested_at": ingested_at.isoformat(),
+        "_source": "bcb_olinda_pix",
+    }
+    return "".join(
+        json.dumps(
+            {k: None if v is None else str(v) for k, v in r.items()} | meta, ensure_ascii=False
+        )
+        + "\n"
+        for r in rows
+    )
+
+
+def run_pix(
+    writer: LandingWriter,
+    session: requests.Session,
+    today: date | None = None,
+    now: datetime | None = None,
+) -> list[PixRunResult]:
+    today = today or date.today()
+    now = now or datetime.now(UTC)
+    raw = writer.read_text(PIX_STATE_PATH)
+    watermarks: dict[str, str] = json.loads(raw) if raw else {}
+    results: list[PixRunResult] = []
+
+    for month in pix_months(watermarks, today):
+        rows = fetch_month(session, month)
+        file = None
+        if rows:
+            stamp = now.strftime("%Y%m%dT%H%M%SZ")
+            rel = f"pix/{PIX_ENTITY}/ingest_date={now.date().isoformat()}/{month}_{stamp}.jsonl"
+            file = writer.write_text(rel, pix_to_jsonl(rows, month, now))
+            watermarks[PIX_ENTITY] = str(max(month, int(watermarks.get(PIX_ENTITY, 0))))
+        results.append(PixRunResult(month, len(rows), file))
+
+    writer.write_text(PIX_STATE_PATH, json.dumps(watermarks, indent=2, sort_keys=True))
+    return results
+
+
+def render_pix_summary(results: list[PixRunResult]) -> str:
+    lines = ["## Ingestão PIX", "", "| Mês | Registros |", "|---|---:|"]
+    lines += [f"| {r.month} | {r.records} |" for r in results]
     lines += ["", f"**Total:** {sum(r.records for r in results)} registros", ""]
     return "\n".join(lines)

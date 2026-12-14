@@ -46,25 +46,41 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       Não verificado: métricas das expectations no event log, workflow de CI com Java 17
       (ainda não rodou no GitHub))
 
-## Fase 4: bundle, job e CD
-- [ ] `databricks.yml` com o pipeline e um Lakeflow Job (gatilho: chegada de arquivo no Volume se a
+## Fase 4: bundle, job e CD (quase concluída)
+- [x] `databricks.yml` com o pipeline e um Lakeflow Job (gatilho: chegada de arquivo no Volume se a
       Free Edition suportar; senão, agendamento diário depois do workflow de ingestão), targets `dev` e `prod`
-      (implantado em dev: a Free Edition aceita criar o job com gatilho de chegada de arquivo; que o
-      gatilho DISPARE o job não foi verificado: 2 arquivos chegaram ao Volume de dev e não houve run)
-- [ ] `databricks bundle validate` no CI em todo PR; workflow de `deploy` para `prod` no merge em `main`
-- [ ] Notificação de falha do job por e-mail
+      (implantado em dev e prod. O gatilho de chegada de arquivo disparou o job em dev
+      (run FILE_ARRIVAL, SUCCESS) e em prod (run FILE_ARRIVAL depois do `ingest`; resultado final
+      ainda não conferido))
+- [x] `databricks bundle validate` no CI em todo PR; workflow de `deploy` para `prod` no merge em `main`
+- [ ] Notificação de falha do job por e-mail (configurada no job de dev e prod; o envio real não foi testado)
 - [x] (pendente da Fase 3) Provar a sobrescrita por revisão do AUTO CDC no ambiente `dev`: copiar um
       `.jsonl` real da série 432 para um Volume de teste, alterar o valor de uma data com `_ingested_at`
       mais recente e conferir que a silver mantém uma única linha, com o valor novo
       (verificado em `bcb_dev`: 2026-12-10 passou de 13.75 para 14.25; silver continuou com 11 linhas,
       bronze com 12)
 
-## Fase 5: estatísticas do PIX (API OData Olinda)
-- [ ] Descobrir o serviço `Pix_DadosAbertos` pelo `$metadata` (não adivinhar nomes de entidades)
-- [ ] Nova fonte em `bcb_ingest` com paginação OData (`$top`/`$skip`), incremental mensal pela
+## Fase 5: estatísticas do PIX (API OData Olinda) (quase concluída)
+- [x] Descobrir o serviço `Pix_DadosAbertos` pelo `$metadata` (não adivinhar nomes de entidades)
+      (entidades: EstatisticasFraudesPix, EstatisticasTransacoesPix, ChavesPix,
+      TransacoesPixPorMunicipio, CnaePorteRecebedor, PixUsuariosCadastradosDICT. Escolhida
+      `TransacoesPixPorMunicipio`: AnoMes, município, Estado, região, valor e quantidade por PF/PJ)
+- [x] Nova fonte em `bcb_ingest` com paginação OData (`$top`/`$skip`), incremental mensal pela
       data de referência, testes
-- [ ] bronze/silver/gold do PIX: transações por mês e estado, valor e quantidade, per capita se uma
-      tabela pública de população for fácil de incluir
+      (o desenho mudou por causa da API real: `$skip` dá HTTP 500, então não há paginação; busca-se
+      um mês por requisição com `$filter=AnoMes eq M`. `DataBase='AAAAMM'` é limite inferior, não
+      filtro exato. Backfill desde 202011, o início do Pix (~74 meses × 5572 municípios; testado localmente só com 2026). Ver `src/bcb_ingest/olinda.py`.
+      Não verificado: se a Olinda revisa meses antigos; o lookback de 2 meses é suposição)
+- [x] bronze/silver/gold do PIX: transações por mês e estado, valor e quantidade
+      (`pix_municipio_raw` -> `pix_municipio_monthly` (AUTO CDC, chave mês+município) ->
+      `gold.pix_state_monthly` com crescimento mês a mês e `is_partial_month`.
+      Verificado em `bcb_dev` só com 2026 (12 meses): bronze = silver = 66864 linhas, sem duplicatas,
+      gold 336 linhas (27 UFs + balde "NAO INFORMADO", 12 meses); métricas das 3 expectations
+      no event log (0 falhas). Testes: 39 passam com Spark local (Temurin 17).
+      Achado nos dados reais: todo mês vem uma linha `N/D` sem código IBGE e com bilhões em valor;
+      virou o balde código 0 em vez de ser descartada ou derrubar o pipeline)
+- [ ] Per capita: não feito (exige uma tabela pública de população; opcional segundo o plano)
+- [ ] Rodar o ingest PIX em prod (workflow `ingest`) e conferir o pipeline em prod
 
 ## Fase 6: dashboard e publicação
 - [ ] Dashboard AI/BI (Selic vs IPCA, juro real, câmbio, crescimento do PIX por estado), versionado no bundle
