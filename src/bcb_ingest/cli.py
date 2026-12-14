@@ -9,7 +9,7 @@ from pathlib import Path
 
 from bcb_ingest.config import SGS_SERIES
 from bcb_ingest.landing import LocalWriter, VolumeWriter
-from bcb_ingest.pipeline import render_pix_summary, render_summary, run_pix, run_sgs
+from bcb_ingest.pipeline import render_pix_summary, render_summary, run_pix, run_population, run_sgs
 from bcb_ingest.sgs import build_session
 
 
@@ -32,6 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
     pix.add_argument("--target", choices=("local", "volume"), default="local")
     pix.add_argument("--root", default="./landing", help="como em `sgs`")
     pix.add_argument("--summary-file", help="como em `sgs`")
+    ibge = sub.add_parser("ibge", help="ingere a população por UF (IBGE), para o per capita")
+    ibge.add_argument("--target", choices=("local", "volume"), default="local")
+    ibge.add_argument("--root", default="./landing", help="como em `sgs`")
     return parser
 
 
@@ -39,6 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     args = build_parser().parse_args(argv)
     writer = VolumeWriter(args.root) if args.target == "volume" else LocalWriter(args.root)
+    if args.source == "ibge":
+        n = run_population(writer, build_session())
+        logging.getLogger("bcb_ingest").info("concluído: %d linhas de população", n)
+        return 0
     if args.source == "pix":
         results = run_pix(writer, build_session())
         summary, unit = render_pix_summary(results), "meses"

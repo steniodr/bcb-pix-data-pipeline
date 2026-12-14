@@ -253,3 +253,66 @@ def pix_state_monthly(silver: DataFrame, today: date | None = None) -> DataFrame
         .alias("transactions_mom_pct"),
         (F.col("month") >= current_month).alias("is_partial_month"),
     )
+
+
+# --- IBGE: população por UF (per capita do PIX) --------------------------------------------------
+
+POPULATION_BRONZE_SCHEMA = StructType(
+    [
+        StructField(name, StringType())
+        for name in (
+            "state_code",
+            "state_name",
+            "year",
+            "population",
+            "kind",
+            "_ingested_at",
+            "_source",
+        )
+    ]
+)
+
+
+def type_population(df: DataFrame) -> DataFrame:
+    """Bronze (strings) -> população tipada por UF e ano. Inválido vira NULL (try_cast)."""
+    return df.select(
+        F.expr("try_cast(state_code AS INT)").alias("state_code"),
+        "state_name",
+        F.expr("try_cast(year AS INT)").alias("year"),
+        F.expr("try_cast(population AS BIGINT)").alias("population"),
+        "kind",
+        F.expr("try_cast(_ingested_at AS TIMESTAMP)").alias("_ingested_at"),
+        "_source_file",
+    )
+
+
+def add_per_capita(state_monthly: DataFrame, population: DataFrame) -> DataFrame:
+    """Junta a população da UF e calcula valor e transações per capita no mês.
+
+    Usa a população do ano do mês ou, se não houver, a do ano disponível mais recente anterior
+    (as estimativas do IBGE não têm 2022 nem 2023; o Censo 2022 cobre 2022 e vale para 2023).
+    `population_year` mostra qual ano foi usado. O balde "não informado" (UF 0) não tem
+    população e fica com NULL, em vez de um per capita sem sentido.
+    """
+    pop = population.select("state_code", F.col("year").alias("population_year"), "population")
+    candidates = state_monthly.withColumn("_year", F.year("month")).join(
+        pop,
+        (state_monthly["state_code"] == pop["state_code"])
+        & (pop["population_year"] <= F.year(state_monthly["month"])),
+        "left",
+    )
+    w = Window.partitionBy(state_monthly["state_code"], "month").orderBy(
+        F.col("population_year").desc_nulls_last()
+    )
+    latest = (
+        candidates.withColumn("_rn", F.row_number().over(w))
+        .where("_rn = 1")
+        .drop("_rn", "_year", pop["state_code"])
+    )
+    return latest.withColumn(
+        "value_per_capita",
+        (F.col("total_value") / F.col("population")).cast("decimal(18,4)"),
+    ).withColumn(
+        "transactions_per_capita",
+        (F.col("total_transactions") / F.col("population")).cast("decimal(18,4)"),
+    )

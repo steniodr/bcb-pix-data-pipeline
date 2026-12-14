@@ -84,7 +84,17 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       no event log (0 falhas). Testes: 39 passam com Spark local (Temurin 17).
       Achado nos dados reais: todo mês vem uma linha `N/D` sem código IBGE e com bilhões em valor;
       virou o balde código 0 em vez de ser descartada ou derrubar o pipeline)
-- [ ] Per capita: não feito (exige uma tabela pública de população; opcional segundo o plano)
+- [x] Per capita (opcional): população por UF do IBGE (API de agregados), ingerida pelo subcomando
+      `bcb-ingest ibge` e usada na gold (`population`, `population_year`, `value_per_capita`,
+      `transactions_per_capita`).
+      As estimativas (tabela 6579) não têm 2022 nem 2023 e a série é rebaseada pelo Censo 2022
+      (Rondônia: 1,80 mi em 2020, 1,75 mi em 2024); o Censo 2022 (tabela 4709) cobre 2022 e, na
+      ausência de dado do ano, vale a população do ano anterior mais recente (`population_year`
+      mostra qual). O balde "NAO INFORMADO" fica sem per capita (NULL).
+      Verificado em `bcb_dev`: bronze = silver = 621 linhas, gold continua com 336 linhas (sem
+      duplicar), 12 sem população (o balde N/D × 12 meses), expectations com 0 falhas.
+      Não verificado em prod (depende do merge e do deploy) nem os meses de 2022-2023 em dados
+      reais (só em teste unitário: dev tem só 2026)
 - [x] Rodar o ingest PIX em prod e conferir o pipeline em prod
       (74 meses, 202011 a 202612: 412163 registros no Volume; pipeline em prod: bronze = silver =
       412163, sem duplicatas, gold 2072 linhas, 3 expectations com 0 falhas; job em prod: SUCCESS.

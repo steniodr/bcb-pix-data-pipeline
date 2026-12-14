@@ -264,3 +264,69 @@ def test_pix_state_monthly_flags_current_month_as_partial(spark):
     )
     nov, dec = logic.pix_state_monthly(silver, today=date(2026, 12, 13)).orderBy("month").collect()
     assert (nov.is_partial_month, dec.is_partial_month) == (False, True)
+
+
+# --- População e per capita ----------------------------------------------------------------------
+
+
+def test_type_population_valid_and_invalid(spark):
+    cols = [
+        "state_code",
+        "state_name",
+        "year",
+        "population",
+        "kind",
+        "_ingested_at",
+        "_source_file",
+    ]
+    rows = [
+        ("15", "Pará", "2022", "8120131", "census", "2026-12-14T03:00:00+00:00", "f"),
+        ("x", "Pará", "2022", "8120131", "census", "2026-12-14T03:00:00+00:00", "f"),
+        ("15", "Pará", "20x2", "abc", "census", "2026-12-14T03:00:00+00:00", "f"),
+    ]
+    df = spark.createDataFrame(rows, ",".join(f"{c} string" for c in cols))
+    ok, bad_state, bad_rest = logic.type_population(df).collect()
+    assert (ok.state_code, ok.year, ok.population) == (15, 2022, 8120131)
+    assert bad_state.state_code is None
+    assert bad_rest.year is None and bad_rest.population is None
+
+
+def monthly_df(spark, rows):
+    """rows: (month, state_code, total_value, total_transactions)."""
+    return spark.createDataFrame(
+        [(m, sc, Decimal(str(v)), t) for m, sc, v, t in rows],
+        "month date, state_code int, total_value decimal(38,2), total_transactions bigint",
+    )
+
+
+def population_df(spark, rows):
+    return spark.createDataFrame(rows, "state_code int, year int, population bigint")
+
+
+def test_add_per_capita_uses_same_year_population(spark):
+    monthly = monthly_df(spark, [(date(2026, 3, 1), 35, 1000, 500)])
+    pop = population_df(spark, [(35, 2025, 10), (35, 2026, 100)])
+    row = logic.add_per_capita(monthly, pop).collect()[0]
+    assert row.population == 100 and row.population_year == 2026
+    assert row.value_per_capita == Decimal("10.0000")
+    assert row.transactions_per_capita == Decimal("5.0000")
+
+
+def test_add_per_capita_falls_back_to_latest_earlier_year(spark):
+    # 2023 não existe nas estimativas do IBGE: vale o Censo 2022, não a estimativa 2021
+    monthly = monthly_df(spark, [(date(2023, 5, 1), 35, 1000, 500)])
+    pop = population_df(spark, [(35, 2021, 50), (35, 2022, 100), (35, 2024, 200)])
+    row = logic.add_per_capita(monthly, pop).collect()[0]
+    assert (row.population, row.population_year) == (100, 2022)
+
+
+def test_add_per_capita_unassigned_bucket_and_no_duplicate_rows(spark):
+    monthly = monthly_df(
+        spark,
+        [(date(2026, 3, 1), 35, 1000, 500), (date(2026, 3, 1), 0, 999, 9)],
+    )
+    pop = population_df(spark, [(35, 2025, 10), (35, 2026, 100)])
+    out = {r.state_code: r for r in logic.add_per_capita(monthly, pop).collect()}
+    assert len(out) == 2  # o join não multiplicou linhas
+    assert out[0].population is None and out[0].value_per_capita is None
+    assert out[35].population == 100

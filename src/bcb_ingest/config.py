@@ -49,3 +49,13 @@ PIX_LOOKBACK_MONTHS = 2
 # Teto de linhas por requisição. Um mês tem ~5,6 mil linhas (um por município); se vier
 # exatamente o teto, a resposta pode ter sido truncada e a execução falha.
 PIX_PAGE_LIMIT = 100_000
+
+# --- IBGE: população por UF (para o per capita do PIX) --------------------------------------
+IBGE_AGREGADOS_URL = "https://servicodados.ibge.gov.br/api/v3/agregados"
+
+# (tabela, variável, períodos, nome). A tabela 6579 (estimativas) não tem 2022 e 2023, e a série
+# é rebaseada depois do Censo 2022; por isso o Censo (tabela 4709) entra para cobrir 2022.
+IBGE_POPULATION_SOURCES = (
+    ("6579", "9324", "all", "estimate"),
+    ("4709", "93", "2022", "census"),
+)

@@ -17,6 +17,8 @@ from bcb_ingest.config import (
     SGS_SERIES,
     SgsSeries,
 )
+from bcb_ingest.ibge import POPULATION_PATH, fetch_population
+from bcb_ingest.ibge import to_jsonl as population_to_jsonl
 from bcb_ingest.landing import LandingWriter
 from bcb_ingest.olinda import fetch_month, month_range, shift_month
 from bcb_ingest.sgs import fetch_series, parse_sgs_date
@@ -184,3 +186,18 @@ def render_pix_summary(results: list[PixRunResult]) -> str:
     lines += [f"| {r.month} | {r.records} |" for r in results]
     lines += ["", f"**Total:** {sum(r.records for r in results)} registros", ""]
     return "\n".join(lines)
+
+
+# --- IBGE: população por UF ------------------------------------------------------------------
+
+
+def run_population(
+    writer: LandingWriter, session: requests.Session, now: datetime | None = None
+) -> int:
+    """Grava um snapshot completo (~200 linhas): é pequeno e as estimativas são revisadas, então
+    não há watermark; a silver fica com a linha mais recente de cada (UF, ano)."""
+    now = now or datetime.now(UTC)
+    rows = fetch_population(session)
+    rel = POPULATION_PATH.format(date=now.date().isoformat(), stamp=now.strftime("%Y%m%dT%H%M%SZ"))
+    writer.write_text(rel, population_to_jsonl(rows, now))
+    return len(rows)

@@ -1,0 +1,65 @@
+[
+ {
+  "id": "9324",
+  "variavel": "População residente estimada",
+  "unidade": "Pessoas",
+  "resultados": [
+   {
+    "classificacoes": [],
+    "series": [
+     {
+      "localidade": {
+       "id": "11",
+       "nivel": {
+        "id": "N3",
+        "nome": "Unidade da Federação"
+       },
+       "nome": "Rondônia"
+      },
+      "serie": {
+       "2020": "1796460",
+       "2021": "1815278",
+       "2024": "1746227",
+       "2025": "1751950",
+       "2026": "1757338"
+      }
+     },
+     {
+      "localidade": {
+       "id": "12",
+       "nivel": {
+        "id": "N3",
+        "nome": "Unidade da Federação"
+       },
+       "nome": "Acre"
+      },
+      "serie": {
+       "2020": "894470",
+       "2021": "906876",
+       "2024": "880631",
+       "2025": "884372",
+       "2026": "887794"
+      }
+     },
+     {
+      "localidade": {
+       "id": "13",
+       "nivel": {
+        "id": "N3",
+        "nome": "Unidade da Federação"
+       },
+       "nome": "Amazonas"
+      },
+      "serie": {
+       "2020": "4207714",
+       "2021": "4269995",
+       "2024": "4281209",
+       "2025": "4321616",
+       "2026": "4360926"
+      }
+     }
+    ]
+   }
+  ]
+ }
+]
