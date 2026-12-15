@@ -73,5 +73,13 @@ docker run --rm -v "$PWD/landing:/data" bcb-ingest
 - secrets `DATABRICKS_HOST` and `DATABRICKS_TOKEN`
 - variable `BCB_LANDING_VOLUME`, e.g. `/Volumes/bcb/landing/raw`
 
+## Dashboard
+
+AI/BI dashboard versioned at `dashboards/bcb_overview.lvdash.json` and deployed by the bundle, with three
+pages: interest rates, inflation and FX; PIX by state (individual/company filter, per capita); and data
+quality and freshness (violations per expectation, read from the event log published to
+`gold.pipeline_event_log`, and last update per series). Changes made in the UI must be exported back to
+the file, otherwise the next deploy rejects or overwrites them.
+
 ## Data source
 Banco Central do Brasil, [Portal de Dados Abertos](https://dadosabertos.bcb.gov.br). Public data.

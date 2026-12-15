@@ -102,7 +102,17 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       ainda não rodou no GitHub)
 
 ## Fase 6: dashboard e publicação
-- [ ] Dashboard AI/BI (Selic vs IPCA, juro real, câmbio, crescimento do PIX por estado), versionado no bundle
+- [x] Dashboard AI/BI (Selic vs IPCA, juro real, câmbio, crescimento do PIX por estado), versionado no bundle
+      (`dashboards/bcb_overview.lvdash.json` + `resources/dashboard.yml`. Implantado em `bcb_dev`, consultas
+      executadas no warehouse e visual conferido pelo dono no navegador. Linguagem voltada ao público leigo,
+      menu de mês e mapa por estado na página do PIX. Não verificado em prod: depende do merge e de uma
+      execução do pipeline, que cria as tabelas novas)
+- [x] Painel de qualidade e frescor no dashboard, em linguagem simples (event log publicado em
+      `gold.pipeline_event_log`; atualização por série em `gold.series_freshness`)
+- [x] Filtro PIX por PF/PJ (`gold.pix_state_payer_monthly`, com linha `Total`)
 - [ ] README: diagrama de arquitetura (Mermaid), decisões de projeto, seção de qualidade de dados, capturas de tela,
       "como rodar", limites da Free Edition e como o desenho lida com eles
 - [ ] O dono revisa e então torna o repositório público
+
+## Segunda versão (depois da Fase 6)
+- [ ] Fraudes no PIX: nova ingestão da entidade `EstatisticasFraudesPix` da Olinda e gold própria
