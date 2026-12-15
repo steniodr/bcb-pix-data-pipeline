@@ -175,5 +175,8 @@ Os workflows usam o ambiente `bcb-ingest-github` do GitHub, com os secrets `DATA
 ## Próximos passos
 - Segunda versão: estatísticas de fraude no PIX (`EstatisticasFraudesPix`).
 
+## Licença
+MIT. Veja [LICENSE](LICENSE).
+
 ## Fontes
 Banco Central do Brasil, [Portal de Dados Abertos](https://dadosabertos.bcb.gov.br), e IBGE, [API de agregados](https://servicodados.ibge.gov.br/api/docs/agregados). Dados públicos.

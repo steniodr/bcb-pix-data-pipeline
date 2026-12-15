@@ -7,6 +7,8 @@ name = "bcb-ingest"
 version = "0.1.0"
 description = "Ingestão incremental de dados abertos do Banco Central do Brasil (SGS, PIX) em um Volume do Unity Catalog no Databricks"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "requests>=2.32",
