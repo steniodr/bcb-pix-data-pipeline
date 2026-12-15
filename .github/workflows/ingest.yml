@@ -3,7 +3,7 @@ name: ingest
 on:
   schedule:
     # 22:00 UTC = 19:00 em Brasília, depois da publicação da PTAX e da Selic. Só em dias úteis.
-    - cron: "0 22 * * 1-5"
+    - cron: "00 19 * * 1-5"
   workflow_dispatch:
     inputs:
       series:
