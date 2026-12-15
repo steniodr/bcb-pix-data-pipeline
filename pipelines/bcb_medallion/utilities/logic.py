@@ -34,6 +34,7 @@ BRONZE_SCHEMA = StructType(
 )
 
 TRADING_DAYS = 252
+REAL_PLAN_START = date(1994, 7, 1)  # troca de moeda: Cruzeiro Real -> Real
 
 
 def type_observations(df: DataFrame) -> DataFrame:
@@ -117,7 +118,14 @@ def usdbrl_monthly(silver: DataFrame) -> DataFrame:
     daily = _series(silver, USD_PTAX_VENDA).select(
         "obs_date", F.col("value").cast("double").alias("rate")
     )
-    daily = daily.withColumn("log_return", F.log(F.col("rate") / F.lag("rate").over(w)))
+    # no primeiro dia do Real o "retorno" compararia duas moedas (2750 -> 1), então fica NULL
+    daily = daily.withColumn(
+        "log_return",
+        F.when(
+            F.col("obs_date") != F.lit(REAL_PLAN_START),
+            F.log(F.col("rate") / F.lag("rate").over(w)),
+        ),
+    )
     return (
         daily.groupBy(F.date_trunc("month", "obs_date").cast("date").alias("month"))
         .agg(
@@ -226,11 +234,6 @@ def pix_state_monthly(silver: DataFrame, today: date | None = None) -> DataFrame
     A Olinda publica o mês corrente parcial: `is_partial_month` marca o mês de `today` (ou de
     hoje) em diante, para o dashboard não mostrar a queda aparente como crescimento real.
     """
-    current_month = (
-        F.lit(today.replace(day=1))
-        if today
-        else F.date_trunc("month", F.current_date()).cast("date")
-    )
     agg = silver.groupBy("month", "state_code", "state", "region_code", "region").agg(
         F.sum("vl_payer_pf").alias("value_payer_pf"),
         F.sum("vl_payer_pj").alias("value_payer_pj"),
@@ -238,7 +241,17 @@ def pix_state_monthly(silver: DataFrame, today: date | None = None) -> DataFrame
         F.sum(F.col("qt_payer_pf") + F.col("qt_payer_pj")).alias("total_transactions"),
         F.countDistinct("municipality_code").alias("n_municipalities"),
     )
-    w = Window.partitionBy("state_code").orderBy("month")
+    return _with_growth(agg, ["state_code"], today)
+
+
+def _with_growth(agg: DataFrame, keys: list[str], today: date | None) -> DataFrame:
+    """Acrescenta crescimento sobre o mês anterior (por `keys`) e `is_partial_month`."""
+    current_month = (
+        F.lit(today.replace(day=1))
+        if today
+        else F.date_trunc("month", F.current_date()).cast("date")
+    )
+    w = Window.partitionBy(*keys).orderBy("month")
     prev_month = F.lag("month").over(w)
     prev_value = F.lag("total_value").over(w)
     prev_count = F.lag("total_transactions").over(w)
@@ -252,6 +265,92 @@ def pix_state_monthly(silver: DataFrame, today: date | None = None) -> DataFrame
         .cast("decimal(18,4)")
         .alias("transactions_mom_pct"),
         (F.col("month") >= current_month).alias("is_partial_month"),
+    )
+
+
+PAYER_TOTAL = "Total"
+
+
+def pix_state_payer_monthly(silver: DataFrame, today: date | None = None) -> DataFrame:
+    """Como `pix_state_monthly`, em formato longo por tipo de pagador: `PF`, `PJ` e `Total`.
+
+    A linha `Total` é materializada para que crescimento e per capita continuem corretos sob o
+    filtro do dashboard (percentuais não se somam). Quem consulta precisa filtrar UM
+    `payer_type`; somar os três contaria cada transação duas vezes.
+    """
+    by_payer = F.explode(
+        F.array(
+            *[
+                F.struct(
+                    F.lit(label).alias("payer_type"),
+                    value.alias("value"),
+                    count.alias("transactions"),
+                )
+                for label, value, count in (
+                    ("PF", F.col("vl_payer_pf"), F.col("qt_payer_pf")),
+                    ("PJ", F.col("vl_payer_pj"), F.col("qt_payer_pj")),
+                    (
+                        PAYER_TOTAL,
+                        F.col("vl_payer_pf") + F.col("vl_payer_pj"),
+                        F.col("qt_payer_pf") + F.col("qt_payer_pj"),
+                    ),
+                )
+            ]
+        )
+    )
+    keys = ["month", "state_code", "state", "region_code", "region"]
+    agg = (
+        silver.select(*keys, by_payer.alias("p"))
+        .groupBy(*keys, F.col("p.payer_type").alias("payer_type"))
+        .agg(
+            F.sum("p.value").alias("total_value"),
+            F.sum("p.transactions").alias("total_transactions"),
+        )
+    )
+    return _with_growth(agg, ["state_code", "payer_type"], today)
+
+
+# --- Frescor dos dados ---------------------------------------------------------------------------
+
+
+def series_freshness(sgs: DataFrame, pix: DataFrame, population: DataFrame) -> DataFrame:
+    """Uma linha por série: última data de referência, última ingestão e total de linhas."""
+    sgs_names = F.create_map(
+        *[
+            F.lit(x)
+            for x in (SELIC_META, "Selic meta", IPCA_MENSAL, "IPCA mensal", USD_PTAX_VENDA, "PTAX")
+        ]
+    )
+    parts = (
+        sgs.select(
+            F.lit("BCB SGS").alias("source"),
+            sgs_names[F.col("series_code")].alias("series"),
+            F.col("obs_date").alias("reference_date"),
+            "_ingested_at",
+        ),
+        pix.select(
+            F.lit("BCB Olinda"),
+            F.lit("PIX por município"),
+            F.col("month"),
+            "_ingested_at",
+        ),
+        population.select(
+            F.lit("IBGE"),
+            F.lit("População por UF"),
+            F.make_date("year", F.lit(1), F.lit(1)),
+            "_ingested_at",
+        ),
+    )
+    return (
+        parts[0]
+        .unionByName(parts[1].toDF(*parts[0].columns))
+        .unionByName(parts[2].toDF(*parts[0].columns))
+        .groupBy("source", "series")
+        .agg(
+            F.max("reference_date").alias("last_reference_date"),
+            F.max("_ingested_at").alias("last_ingested_at"),
+            F.count("*").alias("n_rows"),
+        )
     )
 
 
@@ -301,9 +400,10 @@ def add_per_capita(state_monthly: DataFrame, population: DataFrame) -> DataFrame
         & (pop["population_year"] <= F.year(state_monthly["month"])),
         "left",
     )
-    w = Window.partitionBy(state_monthly["state_code"], "month").orderBy(
-        F.col("population_year").desc_nulls_last()
-    )
+    keys = [state_monthly["state_code"], state_monthly["month"]]
+    if "payer_type" in state_monthly.columns:
+        keys.append(state_monthly["payer_type"])
+    w = Window.partitionBy(*keys).orderBy(F.col("population_year").desc_nulls_last())
     latest = (
         candidates.withColumn("_rn", F.row_number().over(w))
         .where("_rn = 1")
