@@ -1,0 +1,8 @@
+resources:
+  dashboards:
+    bcb_overview:
+      display_name: BCB e PIX - indicadores
+      file_path: ../dashboards/bcb_overview.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      # As consultas usam `gold.<tabela>`; o catálogo vem do target (bcb_dev ou bcb).
+      dataset_catalog: ${var.catalog}

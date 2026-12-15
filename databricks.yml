@@ -9,6 +9,10 @@ variables:
     description: Catálogo do Unity Catalog onde o pipeline lê e grava.
   landing_path:
     description: Caminho do Volume com os arquivos brutos (JSON Lines) do ingestor.
+  warehouse_id:
+    description: SQL warehouse do dashboard (a Free Edition só permite um).
+    lookup:
+      warehouse: Serverless Starter Warehouse
   alert_email:
     description: E-mail que recebe a notificação de falha do job. Sem default, para não ir ao Git.
 
