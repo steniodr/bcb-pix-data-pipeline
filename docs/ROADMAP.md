@@ -43,8 +43,8 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       linhas na silver (séries 1/432/433), sem duplicatas na chave; gold com IPCA 12m e juro real.
       Segunda rodada (ingest + pipeline de novo): a releitura da janela de lookback não gerou
       duplicatas na silver. A sobrescrita por revisão foi provada na Fase 4 (em dev).
-      Não verificado: métricas das expectations no event log, workflow de CI com Java 17
-      (ainda não rodou no GitHub))
+      Verificado depois: o CI com Java 17 roda e passa no GitHub, e as métricas das expectations
+      aparecem no event log, lidas pelo dashboard)
 
 ## Fase 4: bundle, job e CD (concluída)
 - [x] `databricks.yml` com o pipeline e um Lakeflow Job (gatilho: chegada de arquivo no Volume se a
@@ -65,7 +65,7 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       (verificado em `bcb_dev`: 2026-12-10 passou de 13.75 para 14.25; silver continuou com 11 linhas,
       bronze com 12)
 
-## Fase 5: estatísticas do PIX (API OData Olinda) (quase concluída)
+## Fase 5: estatísticas do PIX (API OData Olinda) (concluída)
 - [x] Descobrir o serviço `Pix_DadosAbertos` pelo `$metadata` (não adivinhar nomes de entidades)
       (entidades: EstatisticasFraudesPix, EstatisticasTransacoesPix, ChavesPix,
       TransacoesPixPorMunicipio, CnaePorteRecebedor, PixUsuariosCadastradosDICT. Escolhida
@@ -93,15 +93,15 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
       mostra qual). O balde "NAO INFORMADO" fica sem per capita (NULL).
       Verificado em `bcb_dev`: bronze = silver = 621 linhas, gold continua com 336 linhas (sem
       duplicar), 12 sem população (o balde N/D × 12 meses), expectations com 0 falhas.
-      Não verificado em prod (depende do merge e do deploy) nem os meses de 2022-2023 em dados
-      reais (só em teste unitário: dev tem só 2026)
+      Verificado em prod na Fase 6: 621 linhas de população e per capita preenchido nos 27 estados em
+      todos os meses de 2020 a 2026. A ingestão do IBGE rodou pelo workflow `ingest`)
 - [x] Rodar o ingest PIX em prod e conferir o pipeline em prod
       (74 meses, 202011 a 202612: 412163 registros no Volume; pipeline em prod: bronze = silver =
       412163, sem duplicatas, gold 2072 linhas, 3 expectations com 0 falhas; job em prod: SUCCESS.
-      A ingestão foi feita pela CLI local, não pelo workflow `ingest`; o passo `pix` do workflow
-      ainda não rodou no GitHub)
+      A primeira carga foi feita pela CLI local. Depois disso, o workflow `ingest` rodou com sucesso
+      no GitHub (execução manual), com os passos de SGS, PIX e IBGE)
 
-## Fase 6: dashboard e publicação
+## Fase 6: dashboard e publicação (concluída)
 - [x] Dashboard AI/BI (Selic vs IPCA, juro real, câmbio, crescimento do PIX por estado), versionado no bundle
       (`dashboards/bcb_overview.lvdash.json` + `resources/dashboard.yml`. Implantado em `bcb_dev`, consultas
       executadas no warehouse e visual conferido pelo dono no navegador. Linguagem voltada ao público leigo,
@@ -113,7 +113,10 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
 - [x] Filtro PIX por PF/PJ (`gold.pix_state_payer_monthly`, com linha `Total`)
 - [x] README: diagrama de arquitetura (Mermaid), decisões de projeto, seção de qualidade de dados, capturas de tela,
       "como rodar", limites da Free Edition e como o desenho lida com eles (mais um resumo de cada fase)
-- [ ] O dono revisa e então torna o repositório público
+- [x] O dono revisa e então torna o repositório público
+      (tornado público em 15/12/2026, com proteção da `main`; licença MIT)
 
 ## Segunda versão (depois da Fase 6)
+- [ ] Confirmar o primeiro run agendado (`schedule`) do workflow `ingest`: até aqui só houve execuções
+      manuais; o horário atual é 22:17 UTC nos dias úteis
 - [ ] Fraudes no PIX: nova ingestão da entidade `EstatisticasFraudesPix` da Olinda e gold própria
