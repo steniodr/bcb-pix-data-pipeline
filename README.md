@@ -73,5 +73,13 @@ O `.github/workflows/ingest.yml` roda em dias úteis às 22:00 UTC. Ele precisa,
 - secrets `DATABRICKS_HOST` e `DATABRICKS_TOKEN`
 - variável `BCB_LANDING_VOLUME`, por exemplo `/Volumes/bcb/landing/raw`
 
+## Dashboard
+
+AI/BI dashboard versionado em `dashboards/bcb_overview.lvdash.json` e implantado pelo bundle, com três
+páginas: juros, inflação e câmbio; PIX por estado (filtro PF/PJ, per capita); e qualidade e frescor
+(violações de cada expectation, lidas do event log publicado em `gold.pipeline_event_log`, e última
+atualização por série). Edições feitas na interface precisam ser exportadas de volta para o arquivo,
+senão o próximo deploy as recusa ou sobrescreve.
+
 ## Fonte dos dados
 Banco Central do Brasil, [Portal de Dados Abertos](https://dadosabertos.bcb.gov.br). Dados públicos.

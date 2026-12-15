@@ -4,7 +4,7 @@ Exigem `pip install -e '.[spark]'` e Java 17+; sem isso o módulo é pulado.
 """
 
 import sys
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -330,3 +330,64 @@ def test_add_per_capita_unassigned_bucket_and_no_duplicate_rows(spark):
     assert len(out) == 2  # o join não multiplicou linhas
     assert out[0].population is None and out[0].value_per_capita is None
     assert out[35].population == 100
+
+
+def test_pix_state_payer_monthly_splits_pf_pj_total(spark):
+    cols = (
+        "month date, state_code int, state string, region_code string, region string, "
+        "vl_payer_pf decimal(20,2), vl_payer_pj decimal(20,2), qt_payer_pf long, qt_payer_pj long"
+    )
+    base = (35, "SAO PAULO", "SE", "SUDESTE")
+    silver = spark.createDataFrame(
+        [
+            (date(2026, 1, 1), *base, Decimal("100"), Decimal("300"), 1, 3),
+            (date(2026, 2, 1), *base, Decimal("150"), Decimal("300"), 2, 3),
+        ],
+        cols,
+    )
+    out = logic.pix_state_payer_monthly(silver, today=date(2026, 2, 15))
+    population = spark.createDataFrame(
+        [(35, 2026, 100)], "state_code int, year int, population long"
+    )
+    rows = {
+        (r.month.month, r.payer_type): r for r in logic.add_per_capita(out, population).collect()
+    }
+
+    # o per capita não pode colapsar as três linhas de um mesmo estado/mês
+    assert len(rows) == 6
+    assert rows[2, "PF"].value_mom_pct == Decimal("50.0000")
+    assert rows[2, "PJ"].value_mom_pct == Decimal("0.0000")
+    assert rows[2, "Total"].total_value == Decimal("450.00")
+    assert rows[2, "Total"].value_mom_pct == Decimal("12.5000")
+    assert rows[2, "Total"].value_per_capita == Decimal("4.5000")
+    assert rows[2, "PF"].total_transactions == 2
+    assert rows[2, "PF"].is_partial_month
+
+
+def test_series_freshness_takes_latest_per_series(spark):
+    old, new = datetime(2026, 1, 1, 10), datetime(2026, 1, 2, 10)
+    sgs = spark.createDataFrame(
+        [(432, date(2026, 1, 1), new), (432, date(2026, 1, 2), old), (433, date(2025, 12, 1), old)],
+        "series_code int, obs_date date, _ingested_at timestamp",
+    )
+    pix = spark.createDataFrame([(date(2025, 12, 1), new)], "month date, _ingested_at timestamp")
+    population = spark.createDataFrame([(2025, old)], "year int, _ingested_at timestamp")
+
+    rows = {r.series: r for r in logic.series_freshness(sgs, pix, population).collect()}
+
+    assert set(rows) == {"Selic meta", "IPCA mensal", "PIX por município", "População por UF"}
+    assert rows["Selic meta"].last_reference_date == date(2026, 1, 2)
+    assert rows["Selic meta"].last_ingested_at == new
+    assert rows["Selic meta"].n_rows == 2
+    assert rows["População por UF"].last_reference_date == date(2025, 1, 1)
+
+
+def test_usdbrl_monthly_ignores_return_across_the_currency_change(spark):
+    rows = [
+        (1, date(1994, 6, 30), 2750.0),
+        (1, date(1994, 7, 1), 1.0),
+        (1, date(1994, 7, 4), 1.0),
+        (1, date(1994, 7, 5), 1.0),
+    ]
+    out = {r.month: r for r in logic.usdbrl_monthly(silver_df(spark, rows)).collect()}
+    assert out[date(1994, 7, 1)].volatility_daily == 0.0

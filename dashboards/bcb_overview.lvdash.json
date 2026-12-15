@@ -1,0 +1,2293 @@
+{
+  "datasets": [
+    {
+      "name": "macro_latest",
+      "displayName": "Selic, IPCA e juro real (último mês)",
+      "queryLines": [
+        "SELECT round(selic_target_pct, 2) AS selic_target_pct, round(ipca_12m_pct, 2) AS ipca_12m_pct,\n",
+        "       round(real_interest_pct, 2) AS real_interest_pct\n",
+        "FROM gold.real_interest_monthly\n",
+        "ORDER BY month DESC\n",
+        "LIMIT 1\n"
+      ]
+    },
+    {
+      "name": "usd_latest",
+      "displayName": "Dólar (último mês)",
+      "queryLines": [
+        "SELECT round(avg_rate, 2) AS avg_rate\n",
+        "FROM gold.usdbrl_monthly\n",
+        "ORDER BY month DESC\n",
+        "LIMIT 1\n"
+      ]
+    },
+    {
+      "name": "then_now",
+      "displayName": "Hoje, há 1 ano e há 5 anos",
+      "queryLines": [
+        "WITH monthly AS (\n",
+        "  SELECT month, stack(3,\n",
+        "    1, 'Juros básicos, Selic (% ao ano)', CAST(selic_target_pct AS DOUBLE),\n",
+        "    2, 'Inflação em 12 meses, IPCA (%)', CAST(ipca_12m_pct AS DOUBLE),\n",
+        "    3, 'Juro real, acima da inflação (%)', CAST(real_interest_pct AS DOUBLE)\n",
+        "  ) AS (position, indicator, value)\n",
+        "  FROM gold.real_interest_monthly\n",
+        "  UNION ALL\n",
+        "  SELECT month, 4, 'Dólar (R$)', avg_rate FROM gold.usdbrl_monthly\n",
+        "),\n",
+        "dated AS (\n",
+        "  SELECT *, max(month) OVER (PARTITION BY indicator) AS last_month FROM monthly\n",
+        ")\n",
+        "SELECT indicator,\n",
+        "  round(max(CASE WHEN month = last_month THEN value END), 2) AS today,\n",
+        "  round(max(CASE WHEN month = add_months(last_month, -12) THEN value END), 2) AS one_year_ago,\n",
+        "  round(max(CASE WHEN month = add_months(last_month, -60) THEN value END), 2) AS five_years_ago\n",
+        "FROM dated\n",
+        "GROUP BY position, indicator\n",
+        "ORDER BY position\n"
+      ]
+    },
+    {
+      "name": "selic_ipca",
+      "displayName": "Juros x inflação (10 anos)",
+      "queryLines": [
+        "SELECT month, stack(2, 'Juros (Selic)', selic_target_pct, 'Inflação (IPCA 12 meses)', ipca_12m_pct)\n",
+        "  AS (indicator, pct)\n",
+        "FROM gold.real_interest_monthly\n",
+        "WHERE month >= add_months(date_trunc('MONTH', current_date()), -120)\n"
+      ]
+    },
+    {
+      "name": "real_yearly",
+      "displayName": "Juro real no fim de cada ano",
+      "queryLines": [
+        "SELECT CAST(year(month) AS STRING) AS year, round(max_by(real_interest_pct, month), 2) AS real_interest_pct\n",
+        "FROM gold.real_interest_monthly\n",
+        "WHERE month >= add_months(date_trunc('MONTH', current_date()), -120)\n",
+        "GROUP BY year(month)\n",
+        "ORDER BY year\n"
+      ]
+    },
+    {
+      "name": "usd_trend",
+      "displayName": "Dólar (10 anos)",
+      "queryLines": [
+        "SELECT month, round(avg_rate, 2) AS avg_rate\n",
+        "FROM gold.usdbrl_monthly\n",
+        "WHERE month >= add_months(date_trunc('MONTH', current_date()), -120)\n"
+      ]
+    },
+    {
+      "name": "payer_types",
+      "displayName": "Tipos de pagador",
+      "queryLines": [
+        "SELECT DISTINCT payer_type FROM gold.pix_state_payer_monthly\n"
+      ]
+    },
+    {
+      "name": "ref_months",
+      "displayName": "Meses disponíveis",
+      "queryLines": [
+        "SELECT 'Mais recente' AS ref_month\n",
+        "UNION ALL\n",
+        "SELECT DISTINCT date_format(month, 'yyyy-MM') FROM gold.pix_state_payer_monthly WHERE NOT is_partial_month\n"
+      ]
+    },
+    {
+      "name": "pix_kpi",
+      "displayName": "PIX no mês escolhido",
+      "queryLines": [
+        "SELECT date_format(month, 'MM/yyyy') AS month_label,\n",
+        "       round(sum(total_value) / 1e9, 0) AS value_bn,\n",
+        "       round(sum(total_transactions) / 1e9, 2) AS transactions_bn,\n",
+        "       round(sum(total_transactions) FILTER (WHERE state_code <> 0)\n",
+        "             / sum(population), 1) AS transactions_per_capita,\n",
+        "       round(sum(total_value) / sum(total_transactions), 2) AS avg_ticket\n",
+        "FROM gold.pix_state_payer_monthly\n",
+        "WHERE payer_type = :payer_type AND month = coalesce(CAST(try_to_timestamp(:ref_month, 'yyyy-MM') AS DATE),\n",
+        "  (SELECT max(month) FROM gold.pix_state_payer_monthly WHERE NOT is_partial_month))\n",
+        "GROUP BY month\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "payer_type",
+          "keyword": "payer_type",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Total"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "displayName": "ref_month",
+          "keyword": "ref_month",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Mais recente"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pix_payers",
+      "displayName": "Pessoas x empresas (mês escolhido)",
+      "queryLines": [
+        "SELECT CASE payer_type WHEN 'PF' THEN 'Pessoas' ELSE 'Empresas' END AS payer,\n",
+        "       round(sum(total_value) / 1e9, 1) AS value_bn,\n",
+        "       round(sum(total_transactions) / 1e6, 1) AS transactions_mi\n",
+        "FROM gold.pix_state_payer_monthly\n",
+        "WHERE payer_type IN ('PF', 'PJ') AND month = coalesce(CAST(try_to_timestamp(:ref_month, 'yyyy-MM') AS DATE),\n",
+        "  (SELECT max(month) FROM gold.pix_state_payer_monthly WHERE NOT is_partial_month))\n",
+        "GROUP BY payer_type\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "ref_month",
+          "keyword": "ref_month",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Mais recente"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pix_regions",
+      "displayName": "Valor por região (mês escolhido)",
+      "queryLines": [
+        "SELECT CASE region WHEN 'NORTE' THEN 'Norte' WHEN 'NORDESTE' THEN 'Nordeste'\n",
+        "  WHEN 'SUDESTE' THEN 'Sudeste' WHEN 'SUL' THEN 'Sul' WHEN 'CENTRO-OESTE' THEN 'Centro-Oeste' END AS region_name, round(sum(total_value) / 1e9, 1) AS value_bn\n",
+        "FROM gold.pix_state_payer_monthly\n",
+        "WHERE payer_type = :payer_type AND state_code <> 0 AND month = coalesce(CAST(try_to_timestamp(:ref_month, 'yyyy-MM') AS DATE),\n",
+        "  (SELECT max(month) FROM gold.pix_state_payer_monthly WHERE NOT is_partial_month))\n",
+        "GROUP BY region\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "payer_type",
+          "keyword": "payer_type",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Total"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "displayName": "ref_month",
+          "keyword": "ref_month",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Mais recente"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pix_trend",
+      "displayName": "PIX mês a mês",
+      "queryLines": [
+        "SELECT month, round(sum(total_value) / 1e9, 1) AS value_bn\n",
+        "FROM gold.pix_state_payer_monthly\n",
+        "WHERE payer_type = :payer_type AND NOT is_partial_month\n",
+        "GROUP BY month\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "payer_type",
+          "keyword": "payer_type",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Total"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pix_states",
+      "displayName": "PIX por estado (mês escolhido)",
+      "queryLines": [
+        "SELECT CASE state_code WHEN 11 THEN 'Rondônia' WHEN 12 THEN 'Acre' WHEN 13 THEN 'Amazonas' WHEN 14 THEN 'Roraima' WHEN 15 THEN 'Pará' WHEN 16 THEN 'Amapá' WHEN 17 THEN 'Tocantins' WHEN 21 THEN 'Maranhão' WHEN 22 THEN 'Piauí' WHEN 23 THEN 'Ceará' WHEN 24 THEN 'Rio Grande do Norte' WHEN 25 THEN 'Paraíba' WHEN 26 THEN 'Pernambuco' WHEN 27 THEN 'Alagoas' WHEN 28 THEN 'Sergipe' WHEN 29 THEN 'Bahia' WHEN 31 THEN 'Minas Gerais' WHEN 32 THEN 'Espírito Santo' WHEN 33 THEN 'Rio de Janeiro' WHEN 35 THEN 'São Paulo' WHEN 41 THEN 'Paraná' WHEN 42 THEN 'Santa Catarina' WHEN 43 THEN 'Rio Grande do Sul' WHEN 50 THEN 'Mato Grosso do Sul' WHEN 51 THEN 'Mato Grosso' WHEN 52 THEN 'Goiás' WHEN 53 THEN 'Distrito Federal' END AS state_name, CASE state_code WHEN 11 THEN 'BR-RO' WHEN 12 THEN 'BR-AC' WHEN 13 THEN 'BR-AM' WHEN 14 THEN 'BR-RR' WHEN 15 THEN 'BR-PA' WHEN 16 THEN 'BR-AP' WHEN 17 THEN 'BR-TO' WHEN 21 THEN 'BR-MA' WHEN 22 THEN 'BR-PI' WHEN 23 THEN 'BR-CE' WHEN 24 THEN 'BR-RN' WHEN 25 THEN 'BR-PB' WHEN 26 THEN 'BR-PE' WHEN 27 THEN 'BR-AL' WHEN 28 THEN 'BR-SE' WHEN 29 THEN 'BR-BA' WHEN 31 THEN 'BR-MG' WHEN 32 THEN 'BR-ES' WHEN 33 THEN 'BR-RJ' WHEN 35 THEN 'BR-SP' WHEN 41 THEN 'BR-PR' WHEN 42 THEN 'BR-SC' WHEN 43 THEN 'BR-RS' WHEN 50 THEN 'BR-MS' WHEN 51 THEN 'BR-MT' WHEN 52 THEN 'BR-GO' WHEN 53 THEN 'BR-DF' END AS state_iso, round(total_value / 1e9, 2) AS value_bn,\n",
+        "       round(value_mom_pct, 2) AS value_mom_pct, round(value_per_capita, 0) AS value_per_capita,\n",
+        "       round(transactions_per_capita, 1) AS transactions_per_capita\n",
+        "FROM gold.pix_state_payer_monthly\n",
+        "WHERE payer_type = :payer_type AND state_code <> 0 AND month = coalesce(CAST(try_to_timestamp(:ref_month, 'yyyy-MM') AS DATE),\n",
+        "  (SELECT max(month) FROM gold.pix_state_payer_monthly WHERE NOT is_partial_month))\n",
+        "ORDER BY value_per_capita DESC\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "payer_type",
+          "keyword": "payer_type",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Total"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "displayName": "ref_month",
+          "keyword": "ref_month",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Mais recente"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pix_top",
+      "displayName": "10 estados com mais PIX por habitante",
+      "queryLines": [
+        "SELECT CASE state_code WHEN 11 THEN 'Rondônia' WHEN 12 THEN 'Acre' WHEN 13 THEN 'Amazonas' WHEN 14 THEN 'Roraima' WHEN 15 THEN 'Pará' WHEN 16 THEN 'Amapá' WHEN 17 THEN 'Tocantins' WHEN 21 THEN 'Maranhão' WHEN 22 THEN 'Piauí' WHEN 23 THEN 'Ceará' WHEN 24 THEN 'Rio Grande do Norte' WHEN 25 THEN 'Paraíba' WHEN 26 THEN 'Pernambuco' WHEN 27 THEN 'Alagoas' WHEN 28 THEN 'Sergipe' WHEN 29 THEN 'Bahia' WHEN 31 THEN 'Minas Gerais' WHEN 32 THEN 'Espírito Santo' WHEN 33 THEN 'Rio de Janeiro' WHEN 35 THEN 'São Paulo' WHEN 41 THEN 'Paraná' WHEN 42 THEN 'Santa Catarina' WHEN 43 THEN 'Rio Grande do Sul' WHEN 50 THEN 'Mato Grosso do Sul' WHEN 51 THEN 'Mato Grosso' WHEN 52 THEN 'Goiás' WHEN 53 THEN 'Distrito Federal' END AS state_name, round(value_per_capita, 0) AS value_per_capita\n",
+        "FROM gold.pix_state_payer_monthly\n",
+        "WHERE payer_type = :payer_type AND state_code <> 0 AND month = coalesce(CAST(try_to_timestamp(:ref_month, 'yyyy-MM') AS DATE),\n",
+        "  (SELECT max(month) FROM gold.pix_state_payer_monthly WHERE NOT is_partial_month))\n",
+        "ORDER BY value_per_capita DESC\n",
+        "LIMIT 10\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "payer_type",
+          "keyword": "payer_type",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Total"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "displayName": "ref_month",
+          "keyword": "ref_month",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Mais recente"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pix_movers",
+      "displayName": "Maiores altas e quedas no mês",
+      "queryLines": [
+        "WITH states AS (\n",
+        "  SELECT CASE state_code WHEN 11 THEN 'Rondônia' WHEN 12 THEN 'Acre' WHEN 13 THEN 'Amazonas' WHEN 14 THEN 'Roraima' WHEN 15 THEN 'Pará' WHEN 16 THEN 'Amapá' WHEN 17 THEN 'Tocantins' WHEN 21 THEN 'Maranhão' WHEN 22 THEN 'Piauí' WHEN 23 THEN 'Ceará' WHEN 24 THEN 'Rio Grande do Norte' WHEN 25 THEN 'Paraíba' WHEN 26 THEN 'Pernambuco' WHEN 27 THEN 'Alagoas' WHEN 28 THEN 'Sergipe' WHEN 29 THEN 'Bahia' WHEN 31 THEN 'Minas Gerais' WHEN 32 THEN 'Espírito Santo' WHEN 33 THEN 'Rio de Janeiro' WHEN 35 THEN 'São Paulo' WHEN 41 THEN 'Paraná' WHEN 42 THEN 'Santa Catarina' WHEN 43 THEN 'Rio Grande do Sul' WHEN 50 THEN 'Mato Grosso do Sul' WHEN 51 THEN 'Mato Grosso' WHEN 52 THEN 'Goiás' WHEN 53 THEN 'Distrito Federal' END AS state_name, round(value_mom_pct, 1) AS value_mom_pct,\n",
+        "         row_number() OVER (ORDER BY value_mom_pct DESC) AS top_rank,\n",
+        "         row_number() OVER (ORDER BY value_mom_pct) AS bottom_rank\n",
+        "  FROM gold.pix_state_payer_monthly\n",
+        "  WHERE payer_type = :payer_type AND state_code <> 0 AND month = coalesce(CAST(try_to_timestamp(:ref_month, 'yyyy-MM') AS DATE),\n",
+        "  (SELECT max(month) FROM gold.pix_state_payer_monthly WHERE NOT is_partial_month))\n",
+        "    AND value_mom_pct IS NOT NULL\n",
+        ")\n",
+        "SELECT state_name, value_mom_pct FROM states WHERE top_rank <= 5 OR bottom_rank <= 5\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "payer_type",
+          "keyword": "payer_type",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Total"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "displayName": "ref_month",
+          "keyword": "ref_month",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Mais recente"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "quality_kpi",
+      "displayName": "Resumo da qualidade",
+      "queryLines": [
+        "WITH metrics AS (\n",
+        "  SELECT timestamp, e.dataset, e.name, e.passed_records, e.failed_records\n",
+        "  FROM (\n",
+        "    SELECT timestamp, explode(from_json(\n",
+        "      details:flow_progress.data_quality.expectations,\n",
+        "      'array<struct<name:string,dataset:string,passed_records:bigint,failed_records:bigint>>')) AS e\n",
+        "    FROM gold.pipeline_event_log\n",
+        "    WHERE event_type = 'flow_progress'\n",
+        "  )\n",
+        "),\n",
+        "per_run AS (\n",
+        "  SELECT timestamp, dataset,\n",
+        "    max(coalesce(passed_records, 0) + coalesce(failed_records, 0)) AS checked,\n",
+        "    coalesce(sum(failed_records) FILTER (WHERE name IN ('numeric_value', 'valid_amounts', 'positive_population')), 0) AS dropped\n",
+        "  FROM metrics\n",
+        "  GROUP BY timestamp, dataset\n",
+        ")\n",
+        "SELECT\n",
+        "  (SELECT date_format(from_utc_timestamp(max(last_ingested_at), 'America/Sao_Paulo'), 'dd/MM/yyyy HH:mm')\n",
+        "   FROM gold.series_freshness) AS last_update,\n",
+        "  sum(checked) AS checked_records,\n",
+        "  sum(dropped) AS dropped_records\n",
+        "FROM per_run\n"
+      ]
+    },
+    {
+      "name": "freshness",
+      "displayName": "Atualização de cada dado",
+      "queryLines": [
+        "SELECT\n",
+        "  CASE series WHEN 'Selic meta' THEN 'Juros básicos (Selic)' WHEN 'IPCA mensal' THEN 'Inflação (IPCA)'\n",
+        "    WHEN 'PTAX' THEN 'Dólar (PTAX)' WHEN 'PIX por município' THEN 'PIX por município'\n",
+        "    ELSE series END AS data_name,\n",
+        "  CASE source WHEN 'IBGE' THEN 'IBGE' ELSE 'Banco Central' END AS provider,\n",
+        "  CASE series WHEN 'População por UF' THEN date_format(last_reference_date, 'yyyy')\n",
+        "    WHEN 'IPCA mensal' THEN date_format(last_reference_date, 'MM/yyyy')\n",
+        "    WHEN 'PIX por município' THEN date_format(last_reference_date, 'MM/yyyy')\n",
+        "    ELSE date_format(last_reference_date, 'dd/MM/yyyy') END AS latest_data,\n",
+        "  date_format(from_utc_timestamp(last_ingested_at, 'America/Sao_Paulo'), 'dd/MM/yyyy HH:mm') AS updated_at,\n",
+        "  n_rows\n",
+        "FROM gold.series_freshness\n",
+        "ORDER BY provider, data_name\n"
+      ]
+    },
+    {
+      "name": "expectations",
+      "displayName": "Regras de qualidade",
+      "queryLines": [
+        "WITH metrics AS (\n",
+        "  SELECT timestamp, e.dataset, e.name, e.passed_records, e.failed_records\n",
+        "  FROM (\n",
+        "    SELECT timestamp, explode(from_json(\n",
+        "      details:flow_progress.data_quality.expectations,\n",
+        "      'array<struct<name:string,dataset:string,passed_records:bigint,failed_records:bigint>>')) AS e\n",
+        "    FROM gold.pipeline_event_log\n",
+        "    WHERE event_type = 'flow_progress'\n",
+        "  )\n",
+        ")\n",
+        "SELECT CASE name WHEN 'known_series' THEN 'Juros, inflação e dólar' WHEN 'valid_date' THEN 'Juros, inflação e dólar' WHEN 'numeric_value' THEN 'Juros, inflação e dólar' WHEN 'valid_month' THEN 'PIX' WHEN 'valid_municipality' THEN 'PIX' WHEN 'valid_amounts' THEN 'PIX' WHEN 'valid_state' THEN 'População' WHEN 'valid_year' THEN 'População' WHEN 'positive_population' THEN 'População' ELSE 'Outros' END AS data_name,\n",
+        "  CASE name WHEN 'known_series' THEN 'A série é uma das três esperadas' WHEN 'valid_date' THEN 'A data existe e pode ser lida' WHEN 'numeric_value' THEN 'O valor é um número' WHEN 'valid_month' THEN 'O mês pode ser lido' WHEN 'valid_municipality' THEN 'O município está identificado' WHEN 'valid_amounts' THEN 'Valores e quantidades não são negativos' WHEN 'valid_state' THEN 'O estado está identificado' WHEN 'valid_year' THEN 'O ano pode ser lido' WHEN 'positive_population' THEN 'A população é maior que zero' ELSE name END AS rule,\n",
+        "  CASE WHEN name IN ('numeric_value', 'valid_amounts', 'positive_population') THEN 'A linha é descartada' ELSE 'A atualização para' END AS on_failure,\n",
+        "  CASE\n",
+        "    WHEN coalesce(sum(failed_records), 0) = 0 THEN 'OK'\n",
+        "    WHEN name IN ('numeric_value', 'valid_amounts', 'positive_population') THEN concat(sum(failed_records), ' linha(s) descartada(s)')\n",
+        "    ELSE concat('Parou a atualização ', count_if(failed_records > 0), ' vez(es)')\n",
+        "  END AS result\n",
+        "FROM metrics\n",
+        "GROUP BY name\n",
+        "ORDER BY data_name, rule\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "economy",
+      "displayName": "Juros, inflação e dólar",
+      "layout": [
+        {
+          "widget": {
+            "name": "t_econ",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Quanto rende o dinheiro, quanto sobem os preços e quanto custa o dólar\n",
+                "Dados públicos do Banco Central do Brasil, atualizados automaticamente."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_selic",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "macro_latest",
+                  "fields": [
+                    {
+                      "name": "selic_target_pct",
+                      "expression": "`selic_target_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "selic_target_pct",
+                  "displayName": "Juros básicos (Selic)",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  },
+                  "formatTemplate": "{{@formatted}}% ao ano"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Juros básicos (Selic)",
+                "showDescription": true,
+                "description": "A taxa que serve de referência para os demais juros"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_ipca",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "macro_latest",
+                  "fields": [
+                    {
+                      "name": "ipca_12m_pct",
+                      "expression": "`ipca_12m_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "ipca_12m_pct",
+                  "displayName": "Inflação (IPCA)",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  },
+                  "formatTemplate": "{{@formatted}}%"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Inflação (IPCA)",
+                "showDescription": true,
+                "description": "Quanto os preços subiram em 12 meses"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_usd",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usd_latest",
+                  "fields": [
+                    {
+                      "name": "avg_rate",
+                      "expression": "`avg_rate`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg_rate",
+                  "displayName": "Dólar",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  },
+                  "formatTemplate": "R$ {{@formatted}}"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Dólar",
+                "showDescription": true,
+                "description": "Média do mês (PTAX venda)"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_real",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "macro_latest",
+                  "fields": [
+                    {
+                      "name": "real_interest_pct",
+                      "expression": "`real_interest_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "real_interest_pct",
+                  "displayName": "Juro real",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  },
+                  "formatTemplate": "{{@formatted}}% ao ano"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Juro real",
+                "showDescription": true,
+                "description": "Quanto os juros superam a inflação"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 2,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_then_now",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "then_now",
+                  "fields": [
+                    {
+                      "name": "indicator",
+                      "expression": "`indicator`"
+                    },
+                    {
+                      "name": "today",
+                      "expression": "`today`"
+                    },
+                    {
+                      "name": "one_year_ago",
+                      "expression": "`one_year_ago`"
+                    },
+                    {
+                      "name": "five_years_ago",
+                      "expression": "`five_years_ago`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "indicator",
+                    "displayName": "Indicador"
+                  },
+                  {
+                    "fieldName": "today",
+                    "displayName": "Hoje"
+                  },
+                  {
+                    "fieldName": "one_year_ago",
+                    "displayName": "Há 1 ano"
+                  },
+                  {
+                    "fieldName": "five_years_ago",
+                    "displayName": "Há 5 anos"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "O que mudou"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 5,
+            "width": 4,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "l_selic_ipca",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "selic_ipca",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "pct",
+                      "expression": "`pct`"
+                    },
+                    {
+                      "name": "indicator",
+                      "expression": "`indicator`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "displayName": "Mês",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "pct",
+                  "displayName": "%",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "indicator",
+                  "displayName": "Indicador",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Juros x inflação nos últimos 10 anos",
+                "showDescription": true,
+                "description": "A distância entre as linhas é o ganho (ou a perda) de quem deixa o dinheiro rendendo juros"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "b_real",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "real_yearly",
+                  "fields": [
+                    {
+                      "name": "year",
+                      "expression": "`year`"
+                    },
+                    {
+                      "name": "real_interest_pct",
+                      "expression": "`real_interest_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "year",
+                  "displayName": "Ano",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "real_interest_pct",
+                  "displayName": "% ao ano",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Juro real no fim de cada ano",
+                "showDescription": true,
+                "description": "Abaixo de zero: a inflação ganhou dos juros"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 18,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "l_usd",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usd_trend",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "avg_rate",
+                      "expression": "`avg_rate`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "displayName": "Mês",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "avg_rate",
+                  "displayName": "R$",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Quanto custa 1 dólar",
+                "showDescription": true,
+                "description": "Média de cada mês, em reais"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 18,
+            "width": 3,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "name": "pix",
+      "displayName": "PIX no Brasil",
+      "layout": [
+        {
+          "widget": {
+            "name": "t_pix",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Como o Brasil usa o PIX\n",
+                "Valores do mês escolhido (por padrão, o último completo), contados pelo lado de quem paga. Use os menus para trocar o mês ou ver só pessoas (PF) ou só empresas (PJ)."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_payer",
+            "queries": [
+              {
+                "name": "payer_type_pix_kpi",
+                "query": {
+                  "datasetName": "pix_kpi",
+                  "parameters": [
+                    {
+                      "name": "payer_type",
+                      "keyword": "payer_type"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "payer_type_pix_regions",
+                "query": {
+                  "datasetName": "pix_regions",
+                  "parameters": [
+                    {
+                      "name": "payer_type",
+                      "keyword": "payer_type"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "payer_type_pix_trend",
+                "query": {
+                  "datasetName": "pix_trend",
+                  "parameters": [
+                    {
+                      "name": "payer_type",
+                      "keyword": "payer_type"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "payer_type_pix_states",
+                "query": {
+                  "datasetName": "pix_states",
+                  "parameters": [
+                    {
+                      "name": "payer_type",
+                      "keyword": "payer_type"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "payer_type_pix_top",
+                "query": {
+                  "datasetName": "pix_top",
+                  "parameters": [
+                    {
+                      "name": "payer_type",
+                      "keyword": "payer_type"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "payer_type_pix_movers",
+                "query": {
+                  "datasetName": "pix_movers",
+                  "parameters": [
+                    {
+                      "name": "payer_type",
+                      "keyword": "payer_type"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "payer_type_options",
+                "query": {
+                  "datasetName": "payer_types",
+                  "fields": [
+                    {
+                      "name": "payer_type",
+                      "expression": "`payer_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "parameterName": "payer_type",
+                    "queryName": "payer_type_pix_kpi"
+                  },
+                  {
+                    "parameterName": "payer_type",
+                    "queryName": "payer_type_pix_regions"
+                  },
+                  {
+                    "parameterName": "payer_type",
+                    "queryName": "payer_type_pix_trend"
+                  },
+                  {
+                    "parameterName": "payer_type",
+                    "queryName": "payer_type_pix_states"
+                  },
+                  {
+                    "parameterName": "payer_type",
+                    "queryName": "payer_type_pix_top"
+                  },
+                  {
+                    "parameterName": "payer_type",
+                    "queryName": "payer_type_pix_movers"
+                  },
+                  {
+                    "fieldName": "payer_type",
+                    "queryName": "payer_type_options"
+                  }
+                ]
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "Total"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Quem paga: Total, PF ou PJ"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_month",
+            "queries": [
+              {
+                "name": "ref_month_pix_kpi",
+                "query": {
+                  "datasetName": "pix_kpi",
+                  "parameters": [
+                    {
+                      "name": "ref_month",
+                      "keyword": "ref_month"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ref_month_pix_payers",
+                "query": {
+                  "datasetName": "pix_payers",
+                  "parameters": [
+                    {
+                      "name": "ref_month",
+                      "keyword": "ref_month"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ref_month_pix_regions",
+                "query": {
+                  "datasetName": "pix_regions",
+                  "parameters": [
+                    {
+                      "name": "ref_month",
+                      "keyword": "ref_month"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ref_month_pix_states",
+                "query": {
+                  "datasetName": "pix_states",
+                  "parameters": [
+                    {
+                      "name": "ref_month",
+                      "keyword": "ref_month"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ref_month_pix_top",
+                "query": {
+                  "datasetName": "pix_top",
+                  "parameters": [
+                    {
+                      "name": "ref_month",
+                      "keyword": "ref_month"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ref_month_pix_movers",
+                "query": {
+                  "datasetName": "pix_movers",
+                  "parameters": [
+                    {
+                      "name": "ref_month",
+                      "keyword": "ref_month"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ref_month_options",
+                "query": {
+                  "datasetName": "ref_months",
+                  "fields": [
+                    {
+                      "name": "ref_month",
+                      "expression": "`ref_month`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "parameterName": "ref_month",
+                    "queryName": "ref_month_pix_kpi"
+                  },
+                  {
+                    "parameterName": "ref_month",
+                    "queryName": "ref_month_pix_payers"
+                  },
+                  {
+                    "parameterName": "ref_month",
+                    "queryName": "ref_month_pix_regions"
+                  },
+                  {
+                    "parameterName": "ref_month",
+                    "queryName": "ref_month_pix_states"
+                  },
+                  {
+                    "parameterName": "ref_month",
+                    "queryName": "ref_month_pix_top"
+                  },
+                  {
+                    "parameterName": "ref_month",
+                    "queryName": "ref_month_pix_movers"
+                  },
+                  {
+                    "fieldName": "ref_month",
+                    "queryName": "ref_month_options"
+                  }
+                ]
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "Mais recente"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Escolha o mês"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_pix_month",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_kpi",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "month_label",
+                  "displayName": "Mês mostrado"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Mês mostrado"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_pix_value",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_kpi",
+                  "fields": [
+                    {
+                      "name": "value_bn",
+                      "expression": "`value_bn`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "value_bn",
+                  "displayName": "Dinheiro movimentado",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  },
+                  "formatTemplate": "R$ {{@formatted}} bi"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Dinheiro movimentado"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_pix_count",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_kpi",
+                  "fields": [
+                    {
+                      "name": "transactions_bn",
+                      "expression": "`transactions_bn`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "transactions_bn",
+                  "displayName": "Transações",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  },
+                  "formatTemplate": "{{@formatted}} bi"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Transações"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 4,
+            "width": 1,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_pix_capita",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_kpi",
+                  "fields": [
+                    {
+                      "name": "transactions_per_capita",
+                      "expression": "`transactions_per_capita`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "transactions_per_capita",
+                  "displayName": "PIX por habitante",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  },
+                  "formatTemplate": "{{@formatted}} no mês"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "PIX por habitante"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 4,
+            "width": 1,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_pix_ticket",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_kpi",
+                  "fields": [
+                    {
+                      "name": "avg_ticket",
+                      "expression": "`avg_ticket`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg_ticket",
+                  "displayName": "Valor médio por PIX",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  },
+                  "formatTemplate": "R$ {{@formatted}}"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Valor médio por PIX"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p_count",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_payers",
+                  "fields": [
+                    {
+                      "name": "payer",
+                      "expression": "`payer`"
+                    },
+                    {
+                      "name": "transactions_mi",
+                      "expression": "`transactions_mi`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "transactions_mi",
+                  "displayName": "Transações (milhões)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "payer",
+                  "displayName": "Quem paga",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Quem mais FAZ PIX",
+                "showDescription": true,
+                "description": "Quantidade de transações (sempre PF e PJ)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 2,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p_value",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_payers",
+                  "fields": [
+                    {
+                      "name": "payer",
+                      "expression": "`payer`"
+                    },
+                    {
+                      "name": "value_bn",
+                      "expression": "`value_bn`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "value_bn",
+                  "displayName": "R$ bilhões",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "payer",
+                  "displayName": "Quem paga",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Quem mais MOVIMENTA dinheiro",
+                "showDescription": true,
+                "description": "Valor em reais (sempre PF e PJ)"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 7,
+            "width": 2,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p_region",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_regions",
+                  "fields": [
+                    {
+                      "name": "region_name",
+                      "expression": "`region_name`"
+                    },
+                    {
+                      "name": "value_bn",
+                      "expression": "`value_bn`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "value_bn",
+                  "displayName": "R$ bilhões",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "region_name",
+                  "displayName": "Região",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "De onde sai o dinheiro",
+                "showDescription": true,
+                "description": "Participação de cada região no valor"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 7,
+            "width": 2,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "b_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_trend",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "value_bn",
+                      "expression": "`value_bn`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "displayName": "Mês",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "value_bn",
+                  "displayName": "R$ bilhões",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Dinheiro movimentado mês a mês",
+                "showDescription": true,
+                "description": "Todo o período disponível: não muda com o menu de mês"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "m_capita",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_states",
+                  "fields": [
+                    {
+                      "name": "state_iso",
+                      "expression": "`state_iso`"
+                    },
+                    {
+                      "name": "value_per_capita",
+                      "expression": "`value_per_capita`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "choropleth-map",
+              "encodings": {
+                "region": {
+                  "regionType": "mapbox-v4-admin",
+                  "admin0": {
+                    "type": "value",
+                    "value": "BRA",
+                    "geographicRole": "admin0-iso-3166-1-alpha-3"
+                  },
+                  "admin1": {
+                    "fieldName": "state_iso",
+                    "displayName": "Estado",
+                    "type": "field",
+                    "geographicRole": "admin1-iso-3166-2"
+                  }
+                },
+                "color": {
+                  "fieldName": "value_per_capita",
+                  "displayName": "R$ por habitante",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "PIX por habitante em cada estado",
+                "showDescription": true,
+                "description": "Quanto mais escuro, mais dinheiro por pessoa"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 19,
+            "width": 3,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "b_top",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_top",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    },
+                    {
+                      "name": "value_per_capita",
+                      "expression": "`value_per_capita`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "value_per_capita",
+                  "displayName": "R$ por habitante",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "state_name",
+                  "displayName": "Estado",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Os 10 estados com mais PIX por habitante"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 19,
+            "width": 3,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "b_movers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_movers",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    },
+                    {
+                      "name": "value_mom_pct",
+                      "expression": "`value_mom_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "value_mom_pct",
+                  "displayName": "% sobre o mês anterior",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "state_name",
+                  "displayName": "Estado",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Maiores altas e quedas no mês",
+                "showDescription": true,
+                "description": "Os 5 estados que mais cresceram e os 5 que mais caíram"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 28,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_states",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pix_states",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    },
+                    {
+                      "name": "value_bn",
+                      "expression": "`value_bn`"
+                    },
+                    {
+                      "name": "value_mom_pct",
+                      "expression": "`value_mom_pct`"
+                    },
+                    {
+                      "name": "value_per_capita",
+                      "expression": "`value_per_capita`"
+                    },
+                    {
+                      "name": "transactions_per_capita",
+                      "expression": "`transactions_per_capita`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "state_name",
+                    "displayName": "Estado"
+                  },
+                  {
+                    "fieldName": "value_bn",
+                    "displayName": "Valor (R$ bi)"
+                  },
+                  {
+                    "fieldName": "value_mom_pct",
+                    "displayName": "Variação no mês (%)"
+                  },
+                  {
+                    "fieldName": "value_per_capita",
+                    "displayName": "R$ por habitante"
+                  },
+                  {
+                    "fieldName": "transactions_per_capita",
+                    "displayName": "PIX por habitante"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Todos os estados"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 35,
+            "width": 6,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "name": "quality",
+      "displayName": "Qualidade e frescor",
+      "layout": [
+        {
+          "widget": {
+            "name": "t_quality",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Como garantimos que os números estão certos\n",
+                "Todo dado passa por regras automáticas antes de chegar aos gráficos. Linha com problema é descartada; problema grave interrompe a atualização, para não publicar número errado."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_updated",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "quality_kpi",
+                  "fields": [
+                    {
+                      "name": "last_update",
+                      "expression": "`last_update`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "last_update",
+                  "displayName": "Última atualização"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Última atualização",
+                "showDescription": true,
+                "description": "Horário de Brasília"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_checked",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "quality_kpi",
+                  "fields": [
+                    {
+                      "name": "checked_records",
+                      "expression": "`checked_records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "checked_records",
+                  "displayName": "Registros verificados",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros verificados",
+                "showDescription": true,
+                "description": "Todas as execuções, incluindo releituras"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_dropped",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "quality_kpi",
+                  "fields": [
+                    {
+                      "name": "dropped_records",
+                      "expression": "`dropped_records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "dropped_records",
+                  "displayName": "Registros descartados",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros descartados",
+                "showDescription": true,
+                "description": "Reprovados nas regras de descarte"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_freshness",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "freshness",
+                  "fields": [
+                    {
+                      "name": "data_name",
+                      "expression": "`data_name`"
+                    },
+                    {
+                      "name": "provider",
+                      "expression": "`provider`"
+                    },
+                    {
+                      "name": "latest_data",
+                      "expression": "`latest_data`"
+                    },
+                    {
+                      "name": "updated_at",
+                      "expression": "`updated_at`"
+                    },
+                    {
+                      "name": "n_rows",
+                      "expression": "`n_rows`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "data_name",
+                    "displayName": "Dado"
+                  },
+                  {
+                    "fieldName": "provider",
+                    "displayName": "Fonte"
+                  },
+                  {
+                    "fieldName": "latest_data",
+                    "displayName": "Dado mais recente"
+                  },
+                  {
+                    "fieldName": "updated_at",
+                    "displayName": "Atualizado em"
+                  },
+                  {
+                    "fieldName": "n_rows",
+                    "displayName": "Registros"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Quão atual está cada dado"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_expectations",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "expectations",
+                  "fields": [
+                    {
+                      "name": "data_name",
+                      "expression": "`data_name`"
+                    },
+                    {
+                      "name": "rule",
+                      "expression": "`rule`"
+                    },
+                    {
+                      "name": "on_failure",
+                      "expression": "`on_failure`"
+                    },
+                    {
+                      "name": "result",
+                      "expression": "`result`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "data_name",
+                    "displayName": "Dado"
+                  },
+                  {
+                    "fieldName": "rule",
+                    "displayName": "O que verificamos"
+                  },
+                  {
+                    "fieldName": "on_failure",
+                    "displayName": "Se falhar"
+                  },
+                  {
+                    "fieldName": "result",
+                    "displayName": "Resultado"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Regras verificadas"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 6,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ]
+}

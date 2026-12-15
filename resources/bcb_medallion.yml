@@ -9,6 +9,12 @@ resources:
       # Os nomes das tabelas são totalmente qualificados no código (<catálogo>.<schema>.<tabela>),
       # então o catálogo abaixo só serve de padrão. Os dois parâmetros chegam via spark.conf.
       root_path: ../pipelines/bcb_medallion
+      # Event log publicado como tabela: o dashboard lê dele as métricas das expectations sem
+      # depender do TVF event_log(), restrito ao dono do pipeline.
+      event_log:
+        catalog: ${var.catalog}
+        schema: gold
+        name: pipeline_event_log
       libraries:
         - glob:
             include: ../pipelines/bcb_medallion/transformations/**
