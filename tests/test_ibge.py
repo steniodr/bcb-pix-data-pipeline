@@ -81,3 +81,22 @@ def test_run_population_writes_snapshot_with_lineage(writer, session):
     assert len(lines) == n
     assert lines[0]["_ingested_at"] == NOW.isoformat()
     assert lines[0]["_source"] == "ibge_agregados"
+
+
+def test_ibge_session_retries_on_forbidden():
+    from bcb_ingest.cli import IBGE_RETRY_STATUS
+    from bcb_ingest.sgs import build_session
+
+    retry = build_session(retry_status=IBGE_RETRY_STATUS).get_adapter("https://x").max_retries
+    assert 403 in retry.status_forcelist
+    assert retry.raise_on_status is False
+
+
+@responses.activate
+def test_cli_ibge_keeps_previous_snapshot_when_ibge_refuses(tmp_path, capsys):
+    from bcb_ingest.cli import main
+
+    responses.get(f"{BASE}/6579/periodos/all/variaveis/9324", status=403)
+    assert main(["ibge", "--target", "local", "--root", str(tmp_path)]) == 0
+    assert not list(tmp_path.rglob("*.jsonl"))
+    assert "::warning title=IBGE indisponível::" in capsys.readouterr().out

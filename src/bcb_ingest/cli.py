@@ -7,10 +7,16 @@ import logging
 import sys
 from pathlib import Path
 
+import requests
+
 from bcb_ingest.config import SGS_SERIES
 from bcb_ingest.landing import LocalWriter, VolumeWriter
 from bcb_ingest.pipeline import render_pix_summary, render_summary, run_pix, run_population, run_sgs
-from bcb_ingest.sgs import build_session
+from bcb_ingest.sgs import RETRY_STATUS, build_session
+
+# A API do IBGE às vezes responde 403 a um IP de datacenter e libera minutos depois
+# (16/12/2026: 403 às 13:53 UTC, 200 às 11:40 UTC no mesmo runner do GitHub).
+IBGE_RETRY_STATUS = (403, *RETRY_STATUS)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,9 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     writer = VolumeWriter(args.root) if args.target == "volume" else LocalWriter(args.root)
     if args.source == "ibge":
-        n = run_population(writer, build_session())
-        logging.getLogger("bcb_ingest").info("concluído: %d linhas de população", n)
-        return 0
+        return _ingest_population(writer)
     if args.source == "pix":
         results = run_pix(writer, build_session())
         summary, unit = render_pix_summary(results), "meses"
@@ -59,6 +63,21 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("bcb_ingest").info(
         "concluído: %d %s, %d registros", len(results), unit, total
     )
+    return 0
+
+
+def _ingest_population(writer) -> int:
+    """População muda uma vez por ano e a silver fica com o snapshot mais recente de cada
+    (UF, ano). Se o IBGE seguir recusando depois das tentativas, o snapshot anterior continua
+    valendo: registra um aviso (anotação do GitHub Actions) em vez de derrubar a ingestão."""
+    log = logging.getLogger("bcb_ingest")
+    try:
+        n = run_population(writer, build_session(retry_status=IBGE_RETRY_STATUS))
+    except requests.RequestException as exc:
+        log.warning("IBGE indisponível, snapshot de população mantido: %s", exc)
+        print(f"::warning title=IBGE indisponível::população não atualizada hoje ({exc})")
+        return 0
+    log.info("concluído: %d linhas de população", n)
     return 0
 
 
