@@ -2,8 +2,8 @@ name: ingest
 
 on:
   schedule:
-    # O cron é em UTC: 22:17 = 19:17 em Brasília (fora do minuto zero, mais disputado), depois da publicação da PTAX e da Selic. Só em dias úteis.
-    - cron: "17 22 * * 1-5"
+    # O cron é em UTC: 03:00 = 00:00 em Brasília, de terça a sábado, para ingerir os dados de cada dia útil (segunda a sexta).
+    - cron: "0 3 * * 2-6"
   workflow_dispatch:
     inputs:
       series:
