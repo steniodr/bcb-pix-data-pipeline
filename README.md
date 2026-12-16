@@ -168,7 +168,7 @@ databricks bundle run -t dev bcb_medallion
 |---|---|---|
 | `ci.yml` | PR e push em `main` | lint, testes, `bundle validate` (dev e prod), build da imagem |
 | `deploy.yml` | push em `main` | `bundle deploy -t prod` |
-| `ingest.yml` | dias úteis, 22:17 UTC | grava SGS, PIX e IBGE no Volume; o job dispara com a chegada dos arquivos do SGS |
+| `ingest.yml` | 00:00 de Brasília (03:00 UTC), de terça a sábado | grava SGS, PIX e IBGE no Volume; o job dispara com a chegada dos arquivos do SGS |
 
 Os workflows usam o ambiente `bcb-ingest-github` do GitHub, com os secrets `DATABRICKS_HOST`, `DATABRICKS_TOKEN` e `ALERT_EMAIL` e a variável `BCB_LANDING_VOLUME`.
 

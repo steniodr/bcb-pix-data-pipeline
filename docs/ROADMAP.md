@@ -118,5 +118,5 @@ Marque cada item com `[x]` quando concluído. Pare no fim de cada fase, resuma p
 
 ## Segunda versão (depois da Fase 6)
 - [ ] Confirmar o primeiro run agendado (`schedule`) do workflow `ingest`: até aqui só houve execuções
-      manuais; o horário atual é 22:17 UTC nos dias úteis
+      manuais; o horário atual é 00:00 de Brasília (03:00 UTC), de terça a sábado
 - [ ] Fraudes no PIX: nova ingestão da entidade `EstatisticasFraudesPix` da Olinda e gold própria
