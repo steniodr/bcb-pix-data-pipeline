@@ -21,13 +21,22 @@ class SgsError(RuntimeError):
     """A API do SGS respondeu com algo que não é uma lista de observações."""
 
 
-def build_session(total_retries: int = 5) -> requests.Session:
-    """Sessão HTTP com backoff exponencial; a API do SGS costuma ser lenta ou instável."""
+RETRY_STATUS = (429, 500, 502, 503, 504)
+
+
+def build_session(
+    total_retries: int = 5, retry_status: tuple[int, ...] = RETRY_STATUS
+) -> requests.Session:
+    """Sessão HTTP com backoff exponencial; a API do SGS costuma ser lenta ou instável.
+
+    Esgotadas as tentativas, devolve a última resposta (raise_on_status=False), e quem chama
+    decide com `raise_for_status()`."""
     retry = Retry(
         total=total_retries,
         backoff_factor=2,
-        status_forcelist=(429, 500, 502, 503, 504),
+        status_forcelist=retry_status,
         allowed_methods=("GET",),
+        raise_on_status=False,
     )
     session = requests.Session()
     session.mount("https://", HTTPAdapter(max_retries=retry))
