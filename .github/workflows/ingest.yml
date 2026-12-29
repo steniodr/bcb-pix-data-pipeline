@@ -16,6 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Um job por fonte: o e-mail de falha do GitHub nomeia o job, então assim ele diz qual API caiu,
+  # e a queda de uma fonte não impede as outras (29/12/2026: Olinda fora do ar pulou o IBGE).
   sgs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -38,6 +40,14 @@ jobs:
             -v "$GITHUB_STEP_SUMMARY:/tmp/summary.md" bcb-ingest \
             sgs --target volume --root "$VOLUME_PATH" $series_args \
             --summary-file /tmp/summary.md
+
+  pix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: bcb-ingest-github
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t bcb-ingest .
       - name: Ingerir estatísticas do PIX (Olinda) no Volume
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -47,6 +57,14 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e DATABRICKS_HOST -e DATABRICKS_TOKEN \
             -v "$GITHUB_STEP_SUMMARY:/tmp/summary.md" bcb-ingest \
             pix --target volume --root "$VOLUME_PATH" --summary-file /tmp/summary.md
+
+  ibge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: bcb-ingest-github
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t bcb-ingest .
       - name: Ingerir população por UF (IBGE) no Volume
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}

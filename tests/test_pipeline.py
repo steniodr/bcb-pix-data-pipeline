@@ -81,3 +81,19 @@ def test_cli_appends_summary_file(tmp_path, monkeypatch):
     text = summary.read_text(encoding="utf-8")
     assert text.startswith("anterior\n")
     assert "| 432 |" in text
+
+
+def test_cli_pix_uses_fewer_retries(tmp_path, monkeypatch):
+    from bcb_ingest import cli
+
+    calls = {}
+
+    def fake_session(**kwargs):
+        calls.update(kwargs)
+
+    monkeypatch.setattr(cli, "build_session", fake_session)
+    monkeypatch.setattr(cli, "run_pix", lambda *a, **k: [])
+
+    cli.main(["pix", "--root", str(tmp_path / "landing")])
+
+    assert calls == {"total_retries": cli.PIX_TOTAL_RETRIES}
