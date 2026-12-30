@@ -100,3 +100,12 @@ def test_cli_ibge_keeps_previous_snapshot_when_ibge_refuses(tmp_path, capsys):
     assert main(["ibge", "--target", "local", "--root", str(tmp_path)]) == 0
     assert not list(tmp_path.rglob("*.jsonl"))
     assert "::warning title=IBGE indisponível::" in capsys.readouterr().out
+
+
+def test_build_session_limits_read_retries_separately():
+    from bcb_ingest.sgs import build_session
+
+    retry = build_session(total_retries=6, read_retries=1).get_adapter("https://x").max_retries
+    assert retry.total == 6
+    assert retry.read == 1
+    assert 500 in retry.status_forcelist
