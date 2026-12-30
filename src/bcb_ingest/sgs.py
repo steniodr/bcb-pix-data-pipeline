@@ -25,14 +25,18 @@ RETRY_STATUS = (429, 500, 502, 503, 504)
 
 
 def build_session(
-    total_retries: int = 5, retry_status: tuple[int, ...] = RETRY_STATUS
+    total_retries: int = 5,
+    retry_status: tuple[int, ...] = RETRY_STATUS,
+    read_retries: int | None = None,
 ) -> requests.Session:
     """Sessão HTTP com backoff exponencial; a API do SGS costuma ser lenta ou instável.
 
     Esgotadas as tentativas, devolve a última resposta (raise_on_status=False), e quem chama
-    decide com `raise_for_status()`."""
+    decide com `raise_for_status()`. `read_retries` limita à parte as novas tentativas depois de
+    um timeout de leitura, que custam o timeout inteiro cada uma."""
     retry = Retry(
         total=total_retries,
+        read=read_retries,
         backoff_factor=2,
         status_forcelist=retry_status,
         allowed_methods=("GET",),

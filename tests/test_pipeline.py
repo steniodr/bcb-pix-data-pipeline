@@ -83,7 +83,7 @@ def test_cli_appends_summary_file(tmp_path, monkeypatch):
     assert "| 432 |" in text
 
 
-def test_cli_pix_uses_fewer_retries(tmp_path, monkeypatch):
+def test_cli_pix_retries_5xx_more_than_timeouts(tmp_path, monkeypatch):
     from bcb_ingest import cli
 
     calls = {}
@@ -96,4 +96,8 @@ def test_cli_pix_uses_fewer_retries(tmp_path, monkeypatch):
 
     cli.main(["pix", "--root", str(tmp_path / "landing")])
 
-    assert calls == {"total_retries": cli.PIX_TOTAL_RETRIES}
+    assert calls == {
+        "total_retries": cli.PIX_TOTAL_RETRIES,
+        "read_retries": cli.PIX_READ_RETRIES,
+    }
+    assert cli.PIX_READ_RETRIES < cli.PIX_TOTAL_RETRIES

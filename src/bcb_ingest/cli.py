@@ -18,10 +18,13 @@ from bcb_ingest.sgs import RETRY_STATUS, build_session
 # (16/12/2026: 403 às 13:53 UTC, 200 às 11:40 UTC no mesmo runner do GitHub).
 IBGE_RETRY_STATUS = (403, *RETRY_STATUS)
 
-# Quando a Olinda trava, cada tentativa espera o timeout de leitura inteiro (120 s): com 5
-# tentativas a etapa ficava ~13 min parada antes de falhar (29/12/2026). Com 2, falha em ~6 min;
-# o watermark não avança, então a execução seguinte busca de novo os mesmos meses.
-PIX_TOTAL_RETRIES = 2
+# A Olinda falha de dois jeitos. Travada (29/12/2026), cada tentativa espera o timeout de leitura
+# inteiro (120 s): uma nova tentativa só, para a etapa desistir em ~4 min. Com HTTP 500
+# (30/12/2026, três 500 em 10 s no mês 202611), a resposta é rápida e vale insistir mais: 6 novas
+# tentativas com backoff cobrem ~2 min. O watermark não avança quando a etapa falha, então a
+# execução seguinte busca de novo os mesmos meses.
+PIX_TOTAL_RETRIES = 6
+PIX_READ_RETRIES = 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,7 +59,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.source == "ibge":
         return _ingest_population(writer)
     if args.source == "pix":
-        results = run_pix(writer, build_session(total_retries=PIX_TOTAL_RETRIES))
+        results = run_pix(
+            writer, build_session(total_retries=PIX_TOTAL_RETRIES, read_retries=PIX_READ_RETRIES)
+        )
         summary, unit = render_pix_summary(results), "meses"
     else:
         results = run_sgs(writer, build_session(), codes=args.series)
